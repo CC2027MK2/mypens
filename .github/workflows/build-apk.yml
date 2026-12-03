@@ -77,7 +77,10 @@ jobs:
         shell: bash
         run: |
           gradle help --info --no-daemon --stacktrace > /tmp/diag.log 2>&1 || true
-          grep -nE "ksp|Resource missing|Could not|Received status|404|403" /tmp/diag.log | head -60
+          echo '===== 1..60 ====='
+          sed -n '1,60p' /tmp/diag.log
+          echo '===== matches ====='
+          grep -nE "ksp|symbol-processing|Resource missing|Could not|Received status|HTTP 5|HTTP 4" /tmp/diag.log | head -40
 
       - name: Build release APK
         run: gradle assembleRelease --no-daemon --stacktrace
