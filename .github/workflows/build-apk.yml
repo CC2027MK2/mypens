@@ -76,6 +76,16 @@ jobs:
       # network). From a GitHub runner they answer HTTP 502 for some artifacts
       # (e.g. the KSP plugin marker), which Gradle reports as "plugin not found".
       # Runners reach Google / Maven Central directly, so drop the mirrors here.
+      - name: Inspect signing key
+        if: env.KEYSTORE_B64 != ''
+        shell: bash
+        run: |
+          KS="$HOME/.android/debug.keystore"
+          ls -l "$KS"
+          echo "sha256: $(sha256sum "$KS" | cut -d' ' -f1)"
+          keytool -list -v -keystore "$KS" -storepass android 2>&1 |
+            grep -E "Keystore type|contains|SHA256" || echo "keytool: cannot read the restored keystore"
+
       - name: Use upstream repositories
         shell: bash
         run: |
@@ -95,7 +105,9 @@ jobs:
           certs="$("$BT/apksigner" verify --print-certs "$APK")"
           echo "$certs"
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$certs" | grep -qi "$EXPECTED_CERT_SHA256" \
+            want="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':' | tr 'A-F' 'a-f')"
+            echo "expected(cert): $want"
+            echo "$certs" | grep -qi "$want" \
               || { echo "::error::APK 不是用预期钥匙签的（老版本将无法覆盖安装）"; exit 1; }
             echo "签名与 v3.1.14 一致，可覆盖安装 ✅"
           else
