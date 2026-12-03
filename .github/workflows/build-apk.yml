@@ -1,0 +1,134 @@
+name: Build Android
+
+# 打 tag（v*）一定构建；main 上只有动到 Android 工程才构建，避免改文档也跑一遍 Gradle。
+# 注意：paths 过滤只作用于 branch push，tag push 不受影响。
+on:
+  push:
+    branches: [main]
+    paths:
+      - '01_Android源码/**'
+      - '.github/workflows/build-apk.yml'
+    tags: ['v*']
+  pull_request:
+    paths:
+      - '01_Android源码/**'
+      - '.github/workflows/build-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # 与本地一致的 debug keystore（release 也用 debug 签名，换钥匙会导致老版本无法覆盖安装）
+  KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+  EXPECTED_CERT_SHA256: 'AD:E9:DA:26:1B:0B:4D:4C:4F:82:5C:16:73:70:60:4B:55:3D:C8:AC:E6:A8:41:A8:13:70:76:17:4C:D1:3D:E0'
+
+jobs:
+  build:
+    name: 构建 release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: "01_Android源码/MyPensNative"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle 9.9.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.9.2'
+          cache-read-only: false
+
+      # setup-android 的默认 packages 里带一个谷歌已下架的独立 `tools` 包，必须显式给出
+      - name: Install Android SDK packages
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;36.1.0 platform-tools'
+
+      - name: Accept SDK licenses
+        run: yes | sdkmanager --licenses > /dev/null || true
+
+      - name: Restore debug signing key
+        if: env.KEYSTORE_B64 != ''
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.android"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+          echo "keystore: $(wc -c < "$HOME/.android/debug.keystore") bytes"
+
+      - name: Build release APK
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Assert the APK is signed with the right key
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(ls app/build/outputs/apk/release/*.apk | head -1)"
+          echo "apk: $APK ($(wc -c < "$APK") bytes)"
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          certs="$("$BT/apksigner" verify --print-certs "$APK")"
+          echo "$certs"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$certs" | grep -qi "$EXPECTED_CERT_SHA256" \
+              || { echo "::error::APK 不是用预期钥匙签的（老版本将无法覆盖安装）"; exit 1; }
+            echo "签名与 v3.1.14 一致，可覆盖安装 ✅"
+          else
+            echo "::warning::未配置 keystore secret，本次用的是 CI 临时生成的 debug key，签名与正式包不同"
+          fi
+
+      - name: Collect artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(ls app/build/outputs/apk/release/*.apk | head -1)"
+          VER="$(grep -oP 'versionName\s+"\K[^"]+' app/build.gradle | head -1)"
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp "$APK" "$GITHUB_WORKSPACE/out/MyPens-v${VER}.apk"
+          echo "collected MyPens-v${VER}.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mypens-apk
+          path: out/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach APK to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF#refs/tags/}"
+          APK="$(ls "$GITHUB_WORKSPACE"/out/*.apk | head -1)"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber --repo "$GITHUB_REPOSITORY"
+            echo "已更新 Release $TAG 的附件"
+          else
+            gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" \
+              --title "我的钢笔 $TAG" --generate-notes --verify-tag
+            echo "已创建 Release $TAG 并附上 APK"
+          fi
+
+      - name: Clean up signing material
+        if: always()
+        shell: bash
+        run: rm -f "$HOME/.android/debug.keystore"
