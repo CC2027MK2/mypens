@@ -1,5 +1,10 @@
 # 我的钢笔 · MyPens
 
+<p>
+  <a href="https://github.com/CC2027MK2/mypens/actions/workflows/build-apk.yml"><img alt="build" src="https://github.com/CC2027MK2/mypens/actions/workflows/build-apk.yml/badge.svg"></a>
+  <a href="https://github.com/CC2027MK2/mypens/releases/latest"><img alt="download" src="https://img.shields.io/github/v/release/CC2027MK2/mypens?label=Download&color=2ea44f"></a>
+</p>
+
 > 一个只在你自己设备上跑的钢笔收藏管理 App：手机端 Kotlin + Jetpack Compose，电脑端一个 Python 同步服务，全程局域网直连，没有账号、没有云端、没有遥测。
 
 当前版本 **v3.1.14**（`versionName 3.1.14` / `versionCode 54`），包名 `com.zhangxi.mypens`，最低 Android 7.0（API 24），目标 API 34。
@@ -64,6 +69,16 @@ python pen_sync_server.py
 
 - 已验证（真机 A）：v3.1.13 四档视图与分组标题；v3.1.14 模糊搜索（「616」得 616S / 616nova / 616 三条，「英字」结果全为英雄品牌）；v3.1.12 多瓶墨水表单与清洗分支。
 - 未验证：真机 B（仍停留 3.1.13）、窄屏与大字号布局、真实导入导出、物理 NFC 标签写入、跨网段同步。
+
+## 自动构建与发布
+
+`.github/workflows/build-apk.yml`：改到 `01_Android源码/**`（或改到该 workflow 本身）、提 PR、手动 `workflow_dispatch` 时构建 APK；推到 `v*` 标签时把 APK 挂到同名 Release。
+
+- 环境：ubuntu-latest + JDK 21 + Gradle 9.9.2 + Android SDK `platforms;android-37.0`、`build-tools;36.1.0`。
+- 签名：用仓库 secret `ANDROID_DEBUG_KEYSTORE_BASE64`（与本地 `~/.android/debug.keystore` 同一把，证书指纹 `AD:E9:DA:26:1B:0B:4D:4C:4F:82:5C:16:73:70:60:4B:55:3D:C8:AC:E6:A8:41:A8:13:70:76:17:4C:D1:3D:E0`），构建完用 `apksigner` 断言指纹，对不上直接判失败 —— 这样 CI 出的包才能覆盖安装旧版本。
+- 发版：建一个 `v*` 标签（如 `v3.1.15`）并推送，Release 与附件由 workflow 自动生成；带连字符的标签（如 `v3.1.16-rc1`）会被标成预发布，不抢 Latest。
+- 临时产物：对应 run 的 artifact `mypens-apk`（保留 30 天）。
+- 已知限制：runner 上会先删掉 `settings.gradle` 里的阿里云镜像（其在 GitHub 出口返回 502，会让 KSP 插件解析失败），走 Google / Maven Central。
 
 ## 许可证
 
