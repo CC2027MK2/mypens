@@ -67,15 +67,14 @@ jobs:
         if: env.KEYSTORE_B64 != ''
         shell: bash
         run: |
-          mkdir -p "$HOME/.android"
+          # AGP resolves the debug keystore through the XDG config dir on Linux
+          # (~/.config/.android) and through ~/.android elsewhere, so seed both.
+          mkdir -p "$HOME/.android" "$HOME/.config/.android"
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
-          chmod 600 "$HOME/.android/debug.keystore"
-          echo "keystore: $(wc -c < "$HOME/.android/debug.keystore") bytes"
+          cp -f "$HOME/.android/debug.keystore" "$HOME/.config/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore" "$HOME/.config/.android/debug.keystore"
+          echo "keystore sha256: $(sha256sum "$HOME/.android/debug.keystore" | cut -d' ' -f1)"
 
-      # The settings.gradle lists aliyun mirrors first (fast on the author's
-      # network). From a GitHub runner they answer HTTP 502 for some artifacts
-      # (e.g. the KSP plugin marker), which Gradle reports as "plugin not found".
-      # Runners reach Google / Maven Central directly, so drop the mirrors here.
       - name: Inspect signing key
         if: env.KEYSTORE_B64 != ''
         shell: bash
@@ -86,6 +85,10 @@ jobs:
           keytool -list -v -keystore "$KS" -storepass android 2>&1 |
             grep -E "Keystore type|contains|SHA256" || echo "keytool: cannot read the restored keystore"
 
+      # The settings.gradle lists aliyun mirrors first (fast on the author's
+      # network). From a GitHub runner they answer HTTP 502 for some artifacts
+      # (e.g. the KSP plugin marker), which Gradle reports as "plugin not found".
+      # Runners reach Google / Maven Central directly, so drop the mirrors here.
       - name: Use upstream repositories
         shell: bash
         run: |
@@ -99,9 +102,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "--- keystores touched in the last 20 min ---"
-          find /home/runner -xdev -name "*.keystore" -mmin -20 2>/dev/null | head -20
-          ls -l "$HOME/.android" || true
           APK="$(ls app/build/outputs/apk/release/*.apk | head -1)"
           echo "apk: $APK ($(wc -c < "$APK") bytes)"
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
@@ -121,9 +121,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "--- keystores touched in the last 20 min ---"
-          find /home/runner -xdev -name "*.keystore" -mmin -20 2>/dev/null | head -20
-          ls -l "$HOME/.android" || true
           APK="$(ls app/build/outputs/apk/release/*.apk | head -1)"
           VER="$(grep -oP 'versionName\s+"\K[^"]+' app/build.gradle | head -1)"
           mkdir -p "$GITHUB_WORKSPACE/out"
@@ -159,4 +156,4 @@ jobs:
       - name: Clean up signing material
         if: always()
         shell: bash
-        run: rm -f "$HOME/.android/debug.keystore"
+        run: rm -f "$HOME/.android/debug.keystore" "$HOME/.config/.android/debug.keystore"
