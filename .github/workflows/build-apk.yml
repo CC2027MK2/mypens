@@ -1,4 +1,4 @@
-name: Build Android
+﻿name: Build Android
 
 # 打 tag（v*）一定构建；main 上只有动到 Android 工程才构建，避免改文档也跑一遍 Gradle。
 # 注意：paths 过滤只作用于 branch push，tag push 不受影响。
@@ -72,15 +72,15 @@ jobs:
           chmod 600 "$HOME/.android/debug.keystore"
           echo "keystore: $(wc -c < "$HOME/.android/debug.keystore") bytes"
 
-      - name: Diagnose plugin resolution
-        continue-on-error: true
+      # The settings.gradle lists aliyun mirrors first (fast on the author's
+      # network). From a GitHub runner they answer HTTP 502 for some artifacts
+      # (e.g. the KSP plugin marker), which Gradle reports as "plugin not found".
+      # Runners reach Google / Maven Central directly, so drop the mirrors here.
+      - name: Use upstream repositories
         shell: bash
         run: |
-          gradle help --info --no-daemon --stacktrace > /tmp/diag.log 2>&1 || true
-          echo '===== 1..60 ====='
-          sed -n '1,60p' /tmp/diag.log
-          echo '===== matches ====='
-          grep -nE "ksp|symbol-processing|Resource missing|Could not|Received status|HTTP 5|HTTP 4" /tmp/diag.log | head -40
+          sed -i '/aliyun\.com/d' settings.gradle
+          grep -nE "google\(\)|mavenCentral\(\)|gradlePluginPortal\(\)" settings.gradle
 
       - name: Build release APK
         run: gradle assembleRelease --no-daemon --stacktrace
