@@ -144,11 +144,17 @@ jobs:
           set -euo pipefail
           TAG="${GITHUB_REF#refs/tags/}"
           APK="$(ls "$GITHUB_WORKSPACE"/out/*.apk | head -1)"
+          # v3.1.15 / v4.0 是正式版；v3.1.16-rc1、v3.2.0-beta 这类带连字符的算预发布，
+          # 否则 GitHub 会把预发布包标成 Latest，覆盖正式版的下载入口。
+          case "$TAG" in
+            *-*) PRE="--prerelease" ;;
+            *)   PRE="" ;;
+          esac
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --clobber --repo "$GITHUB_REPOSITORY"
             echo "已更新 Release $TAG 的附件"
           else
-            gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" \
+            gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" $PRE \
               --title "我的钢笔 $TAG" --generate-notes --verify-tag
             echo "已创建 Release $TAG 并附上 APK"
           fi
