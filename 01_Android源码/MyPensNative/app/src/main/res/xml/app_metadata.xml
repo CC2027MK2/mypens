@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AppFunctionAppMetadata xmlns:appfn="http://schemas.android.com/apk/androidx.appfunctions"
+    appfn:instructions="这个应用管理用户的钢笔收藏。需要了解用户拥有哪些钢笔、品牌、墨水、笔尖或价格时，调用 listPens。"
+    appfn:displayDescription="@string/app_function_description" />

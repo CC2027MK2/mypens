@@ -1,0 +1,29 @@
+# Android / Gradle
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# 签名材料（本仓库用 debug 签名，不要提交私有密钥）
+*.keystore
+*.jks
+keystore.properties
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 同步服务的真实数据
+data/
+03_电脑端同步服务/data/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+*.log
