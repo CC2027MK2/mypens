@@ -146,7 +146,7 @@ def inherit_missing_dates(incoming: dict, current: dict) -> dict:
     这里从库里已有的那条记录继承，而不是当成清空。
     """
     merged = dict(incoming)
-    for key in ("inkedDate", "manufactureDate", "inkBrand", "inkModel"):
+    for key in ("inkedDate", "manufactureDate", "inkBrand", "inkModel", "inkCount"):
         if key not in merged and key in current:
             merged[key] = current[key]
     return merged

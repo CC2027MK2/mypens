@@ -199,6 +199,8 @@ fun AppRoot(vm: PenViewModel) {
         query = ""
     }
     var sortMode by rememberSaveable { mutableStateOf("time") }
+    // 排序方向：false 为该排序的默认方向（正序），true 为倒序
+    var sortReversed by rememberSaveable { mutableStateOf(false) }
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     val collection = remember(pens, favoritesOnly) {
         if (favoritesOnly) pens.filter { it.favorite } else pens
@@ -277,7 +279,7 @@ fun AppRoot(vm: PenViewModel) {
 
     val csvLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv")
-    ) { uri -> if (uri != null) vm.exportCsv(uri, sortAndFilter(collection, query, sortMode)) }
+    ) { uri -> if (uri != null) vm.exportCsv(uri, sortAndFilter(collection, query, sortMode, sortReversed)) }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -297,9 +299,11 @@ fun AppRoot(vm: PenViewModel) {
             onOpenSearch = { searchOpen = true; lastBack = 0L },
             onCloseSearch = closeSearch,
             sortMode = sortMode,
+            sortReversed = sortReversed,
             photoOf = photoOf,
             onQueryChange = { query = it },
-            onSortChange = { sortMode = it },
+            onSortChange = { sortMode = it; sortReversed = false },
+            onSortReverse = { sortReversed = it },
             onAdd = {
                 editingId = null
                 formOpen = true
@@ -344,6 +348,7 @@ fun AppRoot(vm: PenViewModel) {
                 },
                 onCleanNoInkChange = { vm.cleanResetInkedDate(detailPen.id) },
                 onCleanNoReink = { vm.cleanMarkIdle(detailPen.id) },
+                onInkCount = { vm.addInkCount(detailPen.id) },
                 onPhotoClick = { detailPen.photo?.let { lightboxPhoto = it } },
                 onClose = { detailId = null }
             )
@@ -551,9 +556,11 @@ private fun HomeScreen(
     onOpenSearch: () -> Unit,
     onCloseSearch: () -> Unit,
     sortMode: String,
+    sortReversed: Boolean,
     photoOf: (String) -> File,
     onQueryChange: (String) -> Unit,
     onSortChange: (String) -> Unit,
+    onSortReverse: (Boolean) -> Unit,
     onAdd: () -> Unit,
     onOpenDetail: (String) -> Unit,
     onSync: () -> Unit,
@@ -564,11 +571,12 @@ private fun HomeScreen(
     onExportCsv: () -> Unit,
     onImport: () -> Unit
 ) {
-    val shown = remember(collection, query, sortMode) { sortAndFilter(collection, query, sortMode) }
+    val shown = remember(collection, query, sortMode, sortReversed) { sortAndFilter(collection, query, sortMode, sortReversed) }
     val groups = remember(shown, sortMode) { buildGroups(shown, sortMode) }
     val listState = rememberLazyGridState()
     var lastQuery by remember { mutableStateOf(query) }
     var lastSort by remember { mutableStateOf(sortMode) }
+    var lastReversed by remember { mutableStateOf(sortReversed) }
     var lastFavoritesOnly by remember { mutableStateOf(favoritesOnly) }
     val context = LocalContext.current
     val uiPrefs = remember { context.getSharedPreferences("ui", Context.MODE_PRIVATE) }
@@ -596,10 +604,11 @@ private fun HomeScreen(
         onSortChange(SORT_ITEMS[next].first)
     }
 
-    LaunchedEffect(query, sortMode, favoritesOnly) {
-        if (query != lastQuery || sortMode != lastSort || favoritesOnly != lastFavoritesOnly) {
+    LaunchedEffect(query, sortMode, sortReversed, favoritesOnly) {
+        if (query != lastQuery || sortMode != lastSort || sortReversed != lastReversed || favoritesOnly != lastFavoritesOnly) {
             lastQuery = query
             lastSort = sortMode
+            lastReversed = sortReversed
             lastFavoritesOnly = favoritesOnly
             listState.scrollToItem(0)
         }
@@ -696,8 +705,9 @@ private fun HomeScreen(
                 }
                 Box {
                     val current = SORT_ITEMS.firstOrNull { it.first == sortMode }?.second.orEmpty()
+                    val direction = if (sortReversed) "倒序" else "正序"
                     TextButton(onClick = { sortOpen = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("排序 · $current", color = Brand, maxLines = 1)
+                        Text("排序 · $current · $direction", color = Brand, maxLines = 1)
                         Spacer(Modifier.width(5.dp))
                         Canvas(Modifier.size(12.dp)) {
                             val left = Offset(size.width * .15f, size.height * .36f)
@@ -709,10 +719,17 @@ private fun HomeScreen(
                     }
                     DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
                         SORT_ITEMS.forEach { (key, label) ->
+                            val selected = sortMode == key
                             DropdownMenuItem(
-                                text = { Text(SORT_LABEL[key] ?: label, fontWeight = if (sortMode == key) FontWeight.Bold else FontWeight.Normal) },
-                                trailingIcon = if (sortMode == key) ({ Text("✓", color = Brand) }) else null,
-                                onClick = { sortOpen = false; onSortChange(key) }
+                                text = { Text(SORT_LABEL[key] ?: label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
+                                trailingIcon = if (selected) ({
+                                    Text(if (sortReversed) "✓ 倒序" else "✓ 正序", color = Brand, fontSize = 12.sp)
+                                }) else null,
+                                // 再点一次当前排序：正序 ↔ 倒序；换排序则回到该排序的默认方向
+                                onClick = {
+                                    sortOpen = false
+                                    if (selected) onSortReverse(!sortReversed) else onSortChange(key)
+                                }
                             )
                         }
                     }
@@ -1486,6 +1503,7 @@ private fun DetailContent(
     onDelete: () -> Unit,
     onCleanNoInkChange: () -> Unit,
     onCleanNoReink: () -> Unit,
+    onInkCount: () -> Unit,
     onPhotoClick: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -1597,6 +1615,21 @@ private fun DetailContent(
                         if (pen.manufactureDate.isNotBlank()) {
                             InfoCell("生产日期", pen.manufactureDate, Modifier.weight(1f))
                         }
+                    }
+                }
+                HorizontalDivider(color = LineSoft)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    InfoCell("上墨次数", "${pen.inkCount} 次", Modifier.weight(1f))
+                    Box(
+                        Modifier.height(36.dp).clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, Brand.copy(alpha = 0.32f), RoundedCornerShape(10.dp))
+                            .clickable(onClick = onInkCount).padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("上墨 +1", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Brand)
                     }
                 }
                 if (pen.feel.isNotBlank() || pen.note.isNotBlank()) {
@@ -1881,6 +1914,7 @@ private fun FormContent(
     var datePickerField by remember(key) { mutableStateOf<FormDateField?>(null) }
     var showStatusMenu by remember { mutableStateOf(false) }
     var showCatMenu by remember { mutableStateOf(false) }
+    var showGoldMenu by remember { mutableStateOf(false) }
 
     val createdPhotos = remember(key) { mutableStateListOf<String>() }
     val saved = remember(key) { mutableStateOf(false) }
@@ -1949,7 +1983,8 @@ private fun FormContent(
             feel = feel.trim(),
             note = note.trim(),
             photo = photo,
-            favorite = initial?.favorite ?: false
+            favorite = initial?.favorite ?: false,
+            inkCount = initial?.inkCount ?: 0
         )
         saved.value = true
         onSave(pen, initial == null)
@@ -2045,7 +2080,41 @@ private fun FormContent(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(start = 2.dp, bottom = 5.dp)
                         )
-                        AppTextField(nibNote, { nibNote = it }, "可选，如 14K / 半句 / 钛尖")
+                        if (nibCat == "金尖") {
+                            // 金尖只从固定菜单里选，不再手填；历史遗留的非标准值也列出来，避免编辑时被改掉
+                            val goldOptions = remember(nibNote) {
+                                if (nibNote.isNotBlank() && nibNote !in NibRules.GOLD_OPTIONS) {
+                                    listOf(nibNote) + NibRules.GOLD_OPTIONS
+                                } else {
+                                    NibRules.GOLD_OPTIONS
+                                }
+                            }
+                            Box {
+                                AppTextField(
+                                    value = nibNote,
+                                    onValueChange = {},
+                                    placeholder = "点击选择",
+                                    onClick = { showGoldMenu = true },
+                                    trailing = "▾"
+                                )
+                                DropdownMenu(
+                                    expanded = showGoldMenu,
+                                    onDismissRequest = { showGoldMenu = false }
+                                ) {
+                                    goldOptions.forEach { option ->
+                                        DropdownMenuItem(
+                                            text = { Text(option, fontSize = 14.sp) },
+                                            onClick = {
+                                                showGoldMenu = false
+                                                nibNote = option
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            AppTextField(nibNote, { nibNote = it }, "可选，如 半句 / 钛尖")
+                        }
                     }
                 }
             }
@@ -3830,7 +3899,7 @@ private fun editDistanceWithin(a: String, b: String, limit: Int): Boolean {
     return prev[b.length] <= limit
 }
 
-private fun sortAndFilter(pens: List<Pen>, query: String, sortMode: String): List<Pen> {
+private fun sortAndFilter(pens: List<Pen>, query: String, sortMode: String, reversed: Boolean = false): List<Pen> {
     // 多个关键词用空格分隔，要求每个都能命中（可以落在不同字段上）
     val tokens = query.trim().lowercase(Locale.CHINA).split(Regex("\\s+")).filter { it.isNotBlank() }
     val collator = Collator.getInstance(Locale.CHINA)
@@ -3922,7 +3991,7 @@ private fun sortAndFilter(pens: List<Pen>, query: String, sortMode: String): Lis
         }
 
         else -> filtered.sortedByDescending { it.date }
-    }
+    }.let { if (reversed) it.asReversed() else it }
 }
 
 // ============================ 日期工具 ============================

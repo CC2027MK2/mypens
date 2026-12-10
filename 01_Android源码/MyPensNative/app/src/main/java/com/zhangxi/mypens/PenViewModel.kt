@@ -211,6 +211,14 @@ class PenViewModel(app: Application) : AndroidViewModel(app) {
         scheduleSync()
     }
 
+    /** 上墨计数器：用完一管墨点一次 */
+    fun addInkCount(id: String) = viewModelScope.launch {
+        repo.addInkCount(id, 1)
+        val count = repo.pens.value.firstOrNull { it.id == id }?.inkCount ?: 0
+        _toast.emit("已记一次上墨，共 $count 次")
+        scheduleSync()
+    }
+
     /** 某条记录的变更历史（最新在前） */
     fun historyOf(id: String): List<PenChange> = repo.historyOf(id)
 

@@ -30,7 +30,8 @@ data class Pen(
     val updatedAt: Long = 0L,      // 最后修改时间，用于多端同步比较新旧
     val deleted: Boolean = false,  // 删除墓碑，向后加入的设备同步删除动作
     val inkedDate: String = "",
-    val manufactureDate: String = ""
+    val manufactureDate: String = "",
+    val inkCount: Int = 0          // 上墨次数：每用完一管墨点一次「上墨 +1」
 ) {
     val displayName: String
         get() = (if (brand.isNotBlank()) "$brand " else "") + model.ifBlank { "未命名" }
@@ -68,6 +69,7 @@ data class Pen(
         put("date", date)
         put("inkedDate", inkedDate)
         put("manufactureDate", manufactureDate)
+        put("inkCount", inkCount)
         put("price", price)
         put("feel", feel)
         put("note", note)
@@ -105,7 +107,8 @@ data class Pen(
                 updatedAt = o.optLong("updatedAt", 0L),
                 deleted = o.optBoolean("deleted"),
                 inkedDate = normalizedPenDate(o.opt("inkedDate") as? String ?: "", allowPartial = false).orEmpty(),
-                manufactureDate = normalizedPenDate(o.opt("manufactureDate") as? String ?: "", allowPartial = true).orEmpty()
+                manufactureDate = normalizedPenDate(o.opt("manufactureDate") as? String ?: "", allowPartial = true).orEmpty(),
+                inkCount = o.optInt("inkCount", 0).coerceAtLeast(0)
             )
         }
     }
@@ -156,6 +159,9 @@ object InkRules {
  * 笔尖大类 / 备注的换算规则，完全沿用网页版 v2.4 的算法。
  */
 object NibRules {
+
+    /** 金尖备注的固定选项：只从菜单里选，不再手填 */
+    val GOLD_OPTIONS = listOf("10K", "12K", "14K", "18K", "21K")
 
     private val categoryOverride = mutableMapOf(
         "长刀研磨1.0" to "钢尖",

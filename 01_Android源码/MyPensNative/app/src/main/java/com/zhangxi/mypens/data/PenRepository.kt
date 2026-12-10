@@ -252,6 +252,7 @@ class PenRepository private constructor(private val context: Context) {
         "feel" -> p.copy(feel = value)
         "note" -> p.copy(note = value)
         "status" -> p.copy(status = value)
+        "inkCount" -> p.copy(inkCount = value.toIntOrNull()?.coerceAtLeast(0) ?: p.inkCount)
         else -> p
     }
 
@@ -510,6 +511,23 @@ class PenRepository private constructor(private val context: Context) {
         }
     }
 
+    /** 上墨计数器：每用完一管墨点一次，记一次上墨；写进历史，可撤销 */
+    suspend fun addInkCount(id: String, delta: Int = 1) = withContext(Dispatchers.IO) {
+        writeMutex.withLock {
+            val prev = _pens.value.firstOrNull { it.id == id } ?: return@withLock
+            val stamp = now()
+            val next = prev.copy(
+                inkCount = (prev.inkCount + delta).coerceAtLeast(0),
+                updatedAt = stamp
+            )
+            _pens.value = _pens.value.map { if (it.id == id) next else it }
+            recordChanges(id, PenChange.diff(prev, next, stamp, PenChange.SOURCE_USER))
+            bumpVersion()
+            saveNow()
+            saveHistory()
+        }
+    }
+
     fun deletePhoto(name: String) {
         runCatching { File(photoDir, name).delete() }
     }
@@ -551,7 +569,9 @@ class PenRepository private constructor(private val context: Context) {
                                 inkedDate = if ("inkedDate" in missing) localDates.inkedDate else r.inkedDate,
                                 manufactureDate = if ("manufactureDate" in missing) {
                                     localDates.manufactureDate
-                                } else r.manufactureDate
+                                } else r.manufactureDate,
+                                // 旧客户端 / 旧服务端不认识上墨次数，缺失时沿用本机值
+                                inkCount = if ("inkCount" in missing) localDates.inkCount else r.inkCount
                             )
                         } else r
                         if (cur != null && !r.deleted) {
@@ -793,6 +813,7 @@ class PenRepository private constructor(private val context: Context) {
             o.put("购入时间", p.date)
             o.put("上墨时间", p.inkedDate)
             o.put("生产日期", p.manufactureDate)
+            o.put("上墨次数", p.inkCount)
             o.put("价格（元）", p.price)
             o.put("使用感受", p.feel)
             o.put("备注", p.note)
@@ -813,7 +834,7 @@ class PenRepository private constructor(private val context: Context) {
         val header = listOf(
             "品牌", "型号", "笔尖粗细", "笔尖大类", "笔尖材质", "墨水品牌", "墨水型号", "墨水颜色",
             "状态", "购入时间", "价格（元）", "使用感受", "备注", "最爱", "图片文件",
-            "上墨时间", "生产日期"
+            "上墨时间", "生产日期", "上墨次数"
         )
         fun esc(v: String): String {
             val s = v.trim()
@@ -832,7 +853,7 @@ class PenRepository private constructor(private val context: Context) {
                 p.nibMat, p.inkBrand, p.inkModel, p.inkColor, p.status, p.date, p.price,
                 p.feel, p.note,
                 if (p.favorite) "是" else "",
-                p.photo.orEmpty(), p.inkedDate, p.manufactureDate
+                p.photo.orEmpty(), p.inkedDate, p.manufactureDate, p.inkCount.toString()
             )
             sb.append(row.joinToString(",") { esc(it) }).append("\r\n")
         }
@@ -907,7 +928,8 @@ class PenRepository private constructor(private val context: Context) {
                     favorite = (brand + "|" + model) in favKeys,
                     updatedAt = stamp,
                     inkedDate = inkedDate.orEmpty(),
-                    manufactureDate = manufactureDate.orEmpty()
+                    manufactureDate = manufactureDate.orEmpty(),
+                    inkCount = o.optInt("上墨次数", 0).coerceAtLeast(0)
                 )
             )
         }

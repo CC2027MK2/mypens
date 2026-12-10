@@ -304,7 +304,7 @@ class SyncManager private constructor(
         val merged = (0 until recordsArr.length()).map { index ->
             val record = recordsArr.getJSONObject(index)
             val pen = Pen.fromJson(record)
-            val missing = setOf("inkedDate", "manufactureDate").filterNot(record::has).toSet()
+            val missing = setOf("inkedDate", "manufactureDate", "inkCount").filterNot(record::has).toSet()
             if (missing.isNotEmpty()) missingDateFields[pen.id] = missing
             pen
         }
