@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 与 App 内深墨绿 / 暖纸白视觉系统统一 -->
+    <!-- 与 App 内素宣 × 墨 × 朱砂 × 鎏金视觉系统统一 -->
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:colorPrimary">#1B4D40</item>
-        <item name="android:colorPrimaryDark">#123A30</item>
-        <item name="android:colorAccent">#C9A227</item>
-        <item name="android:statusBarColor">#123A30</item>
-        <item name="android:windowBackground">#F6F4EF</item>
-        <item name="android:navigationBarColor">#F6F4EF</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorPrimary">#C8402A</item>
+        <item name="android:colorPrimaryDark">#F7F2E8</item>
+        <item name="android:colorAccent">#A87B22</item>
+        <item name="android:statusBarColor">#FAF6EE</item>
+        <item name="android:windowBackground">#F7F2E8</item>
+        <item name="android:navigationBarColor">#F7F2E8</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 </resources>

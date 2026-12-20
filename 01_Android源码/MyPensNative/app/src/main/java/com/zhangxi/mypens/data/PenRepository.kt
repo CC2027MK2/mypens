@@ -18,9 +18,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
+import java.util.zip.ZipInputStream
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -863,12 +865,111 @@ class PenRepository private constructor(private val context: Context) {
         pens.size
     }
 
-    /** 导入备份：整体替换，保留原「最爱」标记。 */
-    suspend fun importFrom(uri: Uri): Int = withContext(Dispatchers.IO) {
-        val text = context.contentResolver.openInputStream(uri)?.use {
-            it.readBytes().toString(Charsets.UTF_8)
-        } ?: throw IllegalStateException("无法读取所选文件")
+    /**
+     * 导入备份文件：自动识别两种格式
+     * - 电脑端同步服务的压缩备份（含 data/library.json 与 data/photos/）
+     * - 旧版 JSON 数组导出
+     * 两者都是整体替换，返回可直接展示的结果说明。
+     */
+    suspend fun importFrom(uri: Uri): String = withContext(Dispatchers.IO) {
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: throw IllegalStateException("无法读取所选文件")
+        if (bytes.size >= 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
+            importBackupZip(bytes)
+        } else {
+            importLegacyJson(bytes.toString(Charsets.UTF_8))
+        }
+    }
 
+    private fun safePhotoName(raw: String): String? {
+        val name = raw.replace('\\', '/').substringAfterLast('/')
+        if (name.isEmpty() || name == "." || name == ".." || name.contains("..")) return null
+        if (!Regex("""^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$""").matches(name)) return null
+        val lower = name.lowercase()
+        if (!lower.endsWith(".jpg") && !lower.endsWith(".jpeg") && !lower.endsWith(".png") && !lower.endsWith(".webp")) return null
+        return name
+    }
+
+    /** 导入电脑端压缩备份：记录、墓碑、墨水与照片整体替换 */
+    private suspend fun importBackupZip(zipBytes: ByteArray): String {
+        var libraryText: String? = null
+        val photos = HashMap<String, ByteArray>()
+        // 先扫一遍拿到 library.json，Photos 可能出现在它前面或后面，所以顺序收集
+        ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
+            while (true) {
+                val entry = zis.nextEntry ?: break
+                if (entry.isDirectory) continue
+                val path = entry.name.replace('\\', '/').trimStart('/')
+                when {
+                    path == "data/library.json" || path == "library.json" ->
+                        libraryText = zis.readBytes().toString(Charsets.UTF_8).removePrefix("﻿")
+                    path.startsWith("data/photos/") ->
+                        safePhotoName(path.removePrefix("data/photos/"))?.let { n ->
+                            if (photos.size < 5000) photos[n] = zis.readBytes()
+                        }
+                }
+            }
+        }
+        val libJson = libraryText ?: throw IllegalStateException("压缩包里没有 data/library.json")
+        val root = JSONObject(libJson)
+        val recArr = root.optJSONArray("records") ?: throw IllegalStateException("library.json 缺少 records")
+        val inkArr = root.optJSONArray("inks") ?: JSONArray()
+        if (recArr.length() == 0 && inkArr.length() == 0) throw IllegalStateException("备份里没有记录")
+
+        val visiblePens = ArrayList<Pen>()
+        val deadPens = ArrayList<Pen>()
+        val referenced = HashSet<String>()
+        for (i in 0 until recArr.length()) {
+            val p = Pen.fromJson(recArr.getJSONObject(i)).let { it.copy(deleted = false) }
+            if (recArr.getJSONObject(i).optBoolean("deleted")) deadPens.add(p.copy(deleted = true))
+            else {
+                visiblePens.add(p)
+                p.photo?.let { referenced.add(it) }
+            }
+        }
+        val visibleInks = ArrayList<Ink>()
+        val deadInks = ArrayList<Ink>()
+        for (i in 0 until inkArr.length()) {
+            val o = inkArr.getJSONObject(i)
+            val ink = Ink.fromJson(o).let { it.copy(deleted = false) }
+            if (o.optBoolean("deleted")) deadInks.add(ink.copy(deleted = true))
+            else {
+                visibleInks.add(ink)
+                ink.photo?.let { referenced.add(it) }
+            }
+        }
+
+        // 导入前留一份旧数据兜底
+        if (stateFile.exists()) runCatching { stateFile.copyTo(backupFile, overwrite = true) }
+
+        val keep = HashSet<String>()
+        photos.forEach { (name, data) ->
+            if (name in referenced) {
+                runCatching { File(photoDir, name).writeBytes(data) }.onSuccess { keep.add(name) }
+            }
+        }
+        val next = normalize(visiblePens)
+        _pens.value = next
+        tombstones.clear()
+        tombstones.addAll(deadPens)
+        _inks.value = visibleInks
+        inkTombstones.clear()
+        inkTombstones.addAll(deadInks)
+        history.clear()
+        _version = max(now(), root.optLong("version", 0L))
+        saveNow()
+        saveInksNow()
+        saveHistory()
+
+        // 清掉不再被引用的旧照片，避免备份文件越导越大
+        photoDir.listFiles()?.forEach { file ->
+            if (file.name !in keep && file.name !in referenced) runCatching { file.delete() }
+        }
+        return "已导入 ${next.size} 支钢笔、${visibleInks.size} 瓶墨水"
+    }
+
+    /** 旧版 JSON 数组导出：整体替换，保留原「最爱」标记。 */
+    private suspend fun importLegacyJson(text: String): String {
         val arr = JSONArray(text)
         if (arr.length() == 0) throw IllegalStateException("备份不是有效列表")
         val first = arr.getJSONObject(0)
@@ -943,7 +1044,7 @@ class PenRepository private constructor(private val context: Context) {
         photoDir.listFiles()?.forEach { file ->
             if (file.name !in keep) runCatching { file.delete() }
         }
-        next.size
+        return "已导入 ${next.size} 条记录"
     }
 
     companion object {

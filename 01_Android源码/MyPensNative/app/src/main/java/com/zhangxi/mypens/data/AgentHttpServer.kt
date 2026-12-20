@@ -670,7 +670,7 @@ object AgentHttpServer {
     private fun changed(ctx: Context, debounce: Boolean = true) {
         runCatching {
             ctx.contentResolver.notifyChange(
-                Uri.parse("content://com.zhangxi.mypens.provider/pens"), null
+                Uri.parse("content://${ctx.packageName}.provider/pens"), null
             )
         }
         if (debounce) sync?.scheduleSync()

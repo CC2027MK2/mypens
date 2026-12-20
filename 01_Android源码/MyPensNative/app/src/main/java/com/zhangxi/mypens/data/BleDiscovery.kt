@@ -44,7 +44,7 @@ object BleDiscovery {
     /** 扫描权限是否已授予（Android 12+ 用 BLUETOOTH_SCAN） */
     fun hasPermission(context: Context): Boolean {
         val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            arrayOf(Manifest.permission.BLUETOOTH_SCAN)
+            arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
         } else {
             arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
         }

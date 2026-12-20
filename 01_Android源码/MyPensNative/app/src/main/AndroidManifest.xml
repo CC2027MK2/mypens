@@ -16,6 +16,7 @@
         android:name="android.permission.BLUETOOTH_SCAN"
         android:usesPermissionFlags="neverForLocation"
         tools:targetApi="s" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" tools:targetApi="s" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.NFC" />
 
@@ -55,7 +56,7 @@
         <!-- 供手机内其他 App / Agent 读写钢笔数据 -->
         <provider
             android:name=".data.PenProvider"
-            android:authorities="com.zhangxi.mypens.provider"
+            android:authorities="${applicationId}.provider"
             android:exported="true"
             android:grantUriPermissions="true" />
 

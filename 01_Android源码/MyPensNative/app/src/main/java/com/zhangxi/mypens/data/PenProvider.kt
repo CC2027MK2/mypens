@@ -32,9 +32,20 @@ class PenProvider : ContentProvider() {
 
     private lateinit var repo: PenRepository
     private lateinit var sync: SyncManager
+    private var authority: String = AUTHORITY
+    private lateinit var matcher: UriMatcher
+    private lateinit var baseUri: Uri
 
     override fun onCreate(): Boolean {
         val ctx = context ?: return false
+        authority = ctx.packageName + ".provider"
+        baseUri = Uri.parse("content://$authority")
+        matcher = UriMatcher(UriMatcher.NO_MATCH).apply {
+            addURI(authority, PATH_PENS, MATCH_PENS)
+            addURI(authority, "$PATH_PENS/*", MATCH_PEN)
+            addURI(authority, "$PATH_PHOTOS/*", MATCH_PHOTO)
+            addURI(authority, PATH_META, MATCH_META)
+        }
         repo = PenRepository.get(ctx)
         sync = SyncManager.get(ctx, repo)
         return true
@@ -131,7 +142,7 @@ class PenProvider : ContentProvider() {
         runBlocking(Dispatchers.IO) { r.upsert(pen) }
         notify(uri)
         scheduleSync()
-        return Uri.withAppendedPath(BASE_URI, "$PATH_PENS/${pen.id}")
+        return Uri.withAppendedPath(baseUri, "$PATH_PENS/${pen.id}")
     }
 
     override fun update(
@@ -356,8 +367,6 @@ class PenProvider : ContentProvider() {
         const val PATH_PHOTOS = "photos"
         const val PATH_META = "meta"
 
-        val BASE_URI: Uri = Uri.parse("content://$AUTHORITY")
-
         val COLUMNS = arrayOf(
             "_id", "id", "brand", "model", "nib", "nibMat", "nibCat",
             "ink", "inkBrand", "inkModel", "inkColor", "status", "date", "price", "priceCents",
@@ -369,11 +378,5 @@ class PenProvider : ContentProvider() {
         private const val MATCH_PHOTO = 3
         private const val MATCH_META = 4
 
-        private val matcher = UriMatcher(UriMatcher.NO_MATCH).apply {
-            addURI(AUTHORITY, PATH_PENS, MATCH_PENS)
-            addURI(AUTHORITY, "$PATH_PENS/*", MATCH_PEN)
-            addURI(AUTHORITY, "$PATH_PHOTOS/*", MATCH_PHOTO)
-            addURI(AUTHORITY, PATH_META, MATCH_META)
-        }
     }
 }

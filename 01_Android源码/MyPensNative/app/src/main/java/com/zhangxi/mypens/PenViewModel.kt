@@ -272,7 +272,7 @@ class PenViewModel(app: Application) : AndroidViewModel(app) {
     fun importFrom(uri: Uri) = viewModelScope.launch {
         _busy.value = true
         runCatching { repo.importFrom(uri) }
-            .onSuccess { _toast.emit("已导入 $it 条记录") }
+            .onSuccess { _toast.emit(it) }
             .onFailure { _toast.emit("导入失败：${it.message}") }
         _busy.value = false
         if (syncState.value.auto && syncState.value.serverUrl.isNotBlank()) {
