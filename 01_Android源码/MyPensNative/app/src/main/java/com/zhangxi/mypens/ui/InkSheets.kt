@@ -133,7 +133,7 @@ fun InkCollectionSheet(
                 Modifier.pressScale(addInteraction, 0.93f)
                     .shadow(10.dp, Shape.Chip, ambientColor = Brand.copy(alpha = 0.4f), spotColor = Brand.copy(alpha = 0.55f))
                     .clip(Shape.Chip)
-                    .background(Brush.verticalGradient(listOf(BrandLight, Brand, BrandDeep)))
+                    .background(Brush.verticalGradient(PrimaryGradient))
                     .clickable(interactionSource = addInteraction, indication = null, role = Role.Button, onClick = onAdd)
                     .padding(horizontal = 13.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -743,13 +743,13 @@ fun InkPickerDialog(
                             ) {
                                 Box(
                                     Modifier.size(34.dp).clip(RoundedCornerShape(10.dp))
-                                        .background(if (selected) Brand else Surface3),
+                                        .background(if (selected) PrimaryFill else Surface3),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         ink.color.firstOrNull()?.toString()?.takeIf { it.isNotBlank() && ink.color != InkRules.NO_COLOR } ?: "墨",
                                         fontSize = 14.sp,
-                                        color = if (selected) Color.White else Brand.copy(alpha = 0.65f),
+                                        color = if (selected) Color.White else Text2,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
@@ -766,7 +766,7 @@ fun InkPickerDialog(
                                         Text(
                                             ink.detailText,
                                             fontSize = 11.5.sp,
-                                            color = if (selected) Brand.copy(alpha = 0.7f) else Text3,
+                                            color = if (selected) InkText else Text3,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -918,7 +918,7 @@ fun PickerSheet(
                     val addInteraction = remember { MutableInteractionSource() }
                     Box(
                         Modifier.height(42.dp).pressScale(addInteraction, 0.93f)
-                            .clip(RoundedCornerShape(12.dp)).background(Brand)
+                            .clip(RoundedCornerShape(12.dp)).background(PrimaryFill)
                             .clickable(interactionSource = addInteraction, indication = null, role = Role.Button) {
                                 val v = newValue.trim()
                                 if (v.isEmpty()) return@clickable

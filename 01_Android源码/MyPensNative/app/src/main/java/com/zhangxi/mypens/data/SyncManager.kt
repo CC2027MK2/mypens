@@ -296,6 +296,7 @@ class SyncManager private constructor(
             put("deviceName", deviceName)
             put("records", JSONArray().also { arr -> local.forEach { arr.put(it.toJson()) } })
             put("inks", JSONArray().also { arr -> repo.inkSnapshot().forEach { arr.put(it.toJson()) } })
+            put("nibs", JSONArray().also { arr -> repo.nibSnapshot().forEach { arr.put(it.toJson()) } })
         }
         val resp = postJson("$url/api/sync", payload.toString())
         val version = resp.optLong("version", 0L)
@@ -304,7 +305,7 @@ class SyncManager private constructor(
         val merged = (0 until recordsArr.length()).map { index ->
             val record = recordsArr.getJSONObject(index)
             val pen = Pen.fromJson(record)
-            val missing = setOf("inkedDate", "manufactureDate", "inkCount").filterNot(record::has).toSet()
+            val missing = setOf("inkedDate", "manufactureDate", "inkCount", "nibArchiveId").filterNot(record::has).toSet()
             if (missing.isNotEmpty()) missingDateFields[pen.id] = missing
             pen
         }
@@ -321,6 +322,19 @@ class SyncManager private constructor(
                 ink
             }
             repo.applyRemoteInks(list, missingInkFields)
+        }
+
+        // 只有服务端明确返回 nibs（新版电脑端）时才合并，旧服务端不会清空本地笔尖档案
+        resp.optJSONArray("nibs")?.let { arr ->
+            val missingNibFields = mutableMapOf<String, Set<String>>()
+            val list = (0 until arr.length()).map { index ->
+                val record = arr.getJSONObject(index)
+                val nib = GoldNib.fromJson(record)
+                val missing = setOf("name", "karat", "size", "feel", "photo").filterNot(record::has).toSet()
+                if (missing.isNotEmpty()) missingNibFields[nib.id] = missing
+                nib
+            }
+            repo.applyRemoteNibs(list, missingNibFields)
         }
 
         val serverPhotos = resp.optJSONArray("photos")?.let { arr ->

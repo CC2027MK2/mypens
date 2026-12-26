@@ -85,10 +85,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -102,6 +104,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -285,85 +288,6 @@ private fun BigRipple(modifier: Modifier = Modifier) {
     }
 }
 
-private fun fract(v: Float): Float = v - floor(v)
-
-/**
- * 右上角（搜索按钮下方）的「墨散水中」：一滴墨落进水里，先凝成一小团，
- * 再慢慢化开成几团墨晕和几缕墨丝，越散越淡。墨色跟着主题主色走。
- */
-@Composable
-private fun InkBloom(modifier: Modifier = Modifier) {
-    val phase by rememberInfiniteTransition(label = "inkBloom").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(7600, easing = LinearEasing), RepeatMode.Restart),
-        label = "inkBloomPhase"
-    )
-    Canvas(modifier) {
-        val cx = size.width * 0.90f
-        val cy = 62.dp.toPx()
-        val reach = 168.dp.toPx()
-        val hit = 0.09f
-        // 落下的墨滴：加速落到水面
-        if (phase < hit) {
-            val t = phase / hit
-            val start = -36.dp.toPx()
-            val y = start + (cy - start) * t * t
-            drawOval(
-                Brand.copy(alpha = 0.55f),
-                topLeft = Offset(cx - 2.6.dp.toPx(), y - 5.dp.toPx()),
-                size = Size(5.2.dp.toPx(), 10.dp.toPx())
-            )
-        }
-        // 墨晕：若干团错位的柔边墨团，各自朝不同方向慢慢化开
-        for (i in 0 until 10) {
-            val seed = (i + 1) * 0.6180339f
-            val ang = seed * 6.2832f
-            val delay = hit + fract(seed * 3.7f) * 0.10f
-            val p = ((phase - delay) / (1f - delay)).coerceIn(0f, 1f)
-            if (p <= 0f || p >= 1f) continue
-            val eased = 1f - (1f - p) * (1f - p) * (1f - p)
-            val dist = reach * (0.10f + 0.50f * fract(seed * 7.3f)) * eased
-            val r = reach * (0.26f + 0.30f * fract(seed * 5.1f)) * (0.30f + 0.70f * eased)
-            val a = (1f - p) * (1f - p) * 0.20f
-            val c = Offset(cx + cos(ang) * dist, cy + sin(ang) * dist * 0.82f)
-            drawCircle(
-                Brush.radialGradient(
-                    listOf(Brand.copy(alpha = a), Brand.copy(alpha = a * 0.45f), Color.Transparent),
-                    center = c,
-                    radius = r
-                ),
-                radius = r,
-                center = c
-            )
-        }
-        // 墨丝：几条弯曲的墨丝从墨心向外游走，越拉越长、越淡
-        for (i in 0 until 7) {
-            val seed = (i + 3) * 0.7548777f
-            val ang = seed * 6.2832f
-            val delay = hit + 0.03f + fract(seed * 4.3f) * 0.12f
-            val p = ((phase - delay) / (1f - delay)).coerceIn(0f, 1f)
-            if (p <= 0f || p >= 1f) continue
-            val eased = 1f - (1f - p) * (1f - p)
-            val len = reach * (0.55f + 0.45f * fract(seed * 9.1f)) * eased
-            val sway = (0.18f + 0.24f * fract(seed * 2.9f)) * len
-            val ex = cx + cos(ang) * len
-            val ey = cy + sin(ang) * len * 0.82f
-            val mx = cx + cos(ang) * len * 0.5f - sin(ang) * sway
-            val my = cy + sin(ang) * len * 0.41f + cos(ang) * sway * 0.82f
-            val path = Path().apply {
-                moveTo(cx, cy)
-                quadraticTo(mx, my, ex, ey)
-            }
-            drawPath(
-                path,
-                Brand.copy(alpha = (1f - p) * 0.26f),
-                style = Stroke(width = (1.1f + 1.6f * (1f - p)).dp.toPx(), cap = StrokeCap.Round)
-            )
-        }
-    }
-}
-
 @Composable
 fun HomeScreen(
     pens: List<Pen>,
@@ -384,14 +308,10 @@ fun HomeScreen(
     photoOf: (String) -> File,
     onAdd: () -> Unit,
     onOpenDetail: (String) -> Unit,
-    onSync: () -> Unit,
     onInks: () -> Unit,
-    onAgent: () -> Unit,
+    onNibs: () -> Unit,
     onStats: () -> Unit,
-    onExport: () -> Unit,
-    onExportCsv: () -> Unit,
-    onImport: () -> Unit,
-    onTheme: () -> Unit
+    onSettings: () -> Unit
 ) {
     val shown = remember(collection, query, sortMode, sortReversed) { sortAndFilter(collection, query, sortMode, sortReversed) }
     remember { EnterClock.reset() }
@@ -465,7 +385,6 @@ fun HomeScreen(
     }
 
     var focusSearch by remember { mutableStateOf(false) }
-    var moreOpen by remember { mutableStateOf(false) }
     var sortOpen by remember { mutableStateOf(false) }
     var viewOpen by remember { mutableStateOf(false) }
     val cycleSort by rememberUpdatedState<(Int) -> Unit> { step ->
@@ -493,11 +412,18 @@ fun HomeScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    // 手指滑动页面时驱动墨水的轨迹通道（只旁听触摸，不影响列表滚动）
+    val inkTouch = remember { InkTouchState() }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .inkTouchObserver(inkTouch)
+    ) {
         InkBackdrop()
-        // 右上角的实时动效：水滴涟漪 / 墨散水中（在「主题配色」里切换）
+        // 整页实时背景：墨染流体（Stable Fluids）/ 右上角水滴涟漪
         if (HomeFx.mode == HomeFx.INK) {
-            InkBloom(Modifier.fillMaxWidth().height(300.dp))
+            InkFluidBackground(Modifier.fillMaxSize(), inkTouch)
         } else {
             BigRipple(Modifier.fillMaxWidth().height(300.dp))
         }
@@ -870,31 +796,8 @@ fun HomeScreen(
                     ) {
                         DockTool("统计", Glyph.STATS, onStats, Modifier.weight(1f))
                         DockTool("墨水", Glyph.INK, onInks, Modifier.weight(1f))
-                        DockTool("同步", Glyph.SYNC, onSync, Modifier.weight(1f))
-                        Box(Modifier.weight(1f)) {
-                            DockTool("更多", Glyph.MORE, { moreOpen = true }, Modifier.fillMaxWidth())
-                            DropdownMenu(
-                                expanded = moreOpen,
-                                onDismissRequest = { moreOpen = false },
-                                containerColor = MenuBg,
-                                border = BorderStroke(1.dp, GoldLine),
-                                shadowElevation = 18.dp
-                            ) {
-                                listOf(
-                                    Triple(Glyph.PALETTE, "主题配色", onTheme),
-                                    Triple(Glyph.AGENT, "Agent", onAgent),
-                                    Triple(Glyph.SHARE, "钢笔分享", onExport),
-                                    Triple(Glyph.CSV, "导出 CSV", onExportCsv),
-                                    Triple(Glyph.IMPORT, "导入备份", onImport)
-                                ).forEach { (icon, label, action) ->
-                                    DropdownMenuItem(
-                                        text = { Text(label, color = InkText, fontFamily = Fonts.Sans) },
-                                        leadingIcon = { Canvas(Modifier.size(18.dp)) { drawGlyph(icon, Gold) } },
-                                        onClick = { moreOpen = false; action() }
-                                    )
-                                }
-                            }
-                        }
+                        DockTool("笔尖", Glyph.NIB, onNibs, Modifier.weight(1f))
+                        DockSettingsTool("设置", onSettings, Modifier.weight(1f))
                         Spacer(Modifier.width(4.dp))
                         AddButton(onAdd)
                     }
@@ -940,7 +843,7 @@ private fun AddButton(onClick: () -> Unit) {
             .pressScale(interaction, 0.93f)
             .shadow(14.dp, shape, ambientColor = Brand.copy(alpha = 0.5f), spotColor = Brand.copy(alpha = 0.7f))
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(BrandLight, Brand, BrandDeep)))
+            .background(Brush.verticalGradient(PrimaryGradient))
             .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.Transparent)), shape)
             .drawWithCache {
                 val band = size.width * 0.32f
@@ -949,7 +852,7 @@ private fun AddButton(onClick: () -> Unit) {
                     val x = shift * (size.width + band) - band
                     drawRect(
                         Brush.linearGradient(
-                            listOf(Color.Transparent, Color.White.copy(alpha = 0.30f), Color.Transparent),
+                            listOf(Color.Transparent, Color.White.copy(alpha = PrimarySheenAlpha), Color.Transparent),
                             start = Offset(x, 0f),
                             end = Offset(x + band, size.height)
                         )
@@ -1030,6 +933,67 @@ private fun FilterTabs(filterKey: String, pens: List<Pen>, onChange: (String) ->
             }
         }
     }
+}
+
+/** 设置入口：与原 DockTool 完全一致的布局/动效规格，图标换成自绘齿轮（不改 Widgets.kt） */
+@Composable
+private fun DockSettingsTool(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.90f else 1f, Motion.springSnappy(), label = "dockGearScale")
+    val tint by animateColorAsState(if (pressed) Gold else IconInk, tween(120), label = "dockGearTint")
+    val bg by animateColorAsState(if (pressed) GoldSoft else Color.Transparent, tween(140), label = "dockGearBg")
+    Column(
+        modifier = modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(RoundedCornerShape(18.dp))
+            .background(bg)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .heightIn(min = 54.dp)
+            .padding(vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Canvas(Modifier.size(22.dp).clearAndSetSemantics {}) { drawSettingsGear(tint) }
+        Spacer(Modifier.height(4.dp))
+        Text(label, color = tint, fontSize = 10.5.sp, maxLines = 1, fontWeight = FontWeight.Medium, fontFamily = Fonts.Sans, letterSpacing = 0.4.sp)
+    }
+}
+
+/** 齿轮外轮廓：24 坐标网格，8 齿 + EvenOdd 中心圆孔，实心剪影风格与 drawGlyph 一致 */
+private fun DrawScope.drawSettingsGear(color: Color) {
+    val u = size.minDimension / 24f
+    val cx = size.width / 2f
+    val cy = size.height / 2f
+    val rOuter = 10.6f * u
+    val rRoot = 8.0f * u
+    val rHole = 3.5f * u
+    val step = (Math.PI * 2.0 / 8.0).toFloat()
+    val rootHalf = step * 0.20f
+    val tipHalf = step * 0.115f
+    fun pt(r: Float, a: Float) = Offset(cx + r * kotlin.math.cos(a), cy + r * kotlin.math.sin(a))
+    val outer = Path()
+    for (i in 0 until 8) {
+        val a = -Math.PI.toFloat() / 2f + i * step
+        val a0 = a - rootHalf * 1.45f
+        val p0 = pt(rRoot, a0)
+        if (i == 0) outer.moveTo(p0.x, p0.y) else outer.lineTo(p0.x, p0.y)
+        val p1 = pt(rOuter, a - tipHalf)
+        val p2 = pt(rOuter, a + tipHalf)
+        val p3 = pt(rRoot, a + rootHalf * 1.45f)
+        outer.lineTo(p1.x, p1.y)
+        outer.lineTo(p2.x, p2.y)
+        outer.lineTo(p3.x, p3.y)
+        val gapStart = a + rootHalf * 1.45f
+        val gapEnd = a + step - rootHalf * 1.45f
+        for (k in 1..4) {
+            val pk = pt(rRoot, gapStart + (gapEnd - gapStart) * (k / 4f))
+            outer.lineTo(pk.x, pk.y)
+        }
+    }
+    outer.close()
+    outer.addOval(Rect(cx - rHole, cy - rHole, cx + rHole, cy + rHole))
+    outer.fillType = PathFillType.EvenOdd
+    drawPath(outer, color)
 }
 
 @Composable
@@ -1689,7 +1653,7 @@ private fun GroupIndexBar(
                     .width(INDEX_RAIL_WIDTH - 4.dp)
                     .height((rowHeight - 2.dp).coerceAtLeast(2.dp))
                     .clip(RoundedCornerShape(999.dp))
-                    .background(Brush.verticalGradient(listOf(BrandLight, Brand)))
+                    .background(Brush.verticalGradient(PrimaryGradient.take(2)))
             )
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 entries.forEachIndexed { i, entry ->

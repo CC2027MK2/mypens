@@ -96,7 +96,7 @@ class Tone(
  * 由「纸色 + 墨色」派生一整套中性色。
  * 预设主题只给这两个颜色，其余的底、卡、字、线都从这里长出来，所以同一主题里怎么配都和谐。
  */
-private fun deriveTone(paper: Color, ink: Color, dark: Boolean): Tone {
+private fun deriveTone(paper: Color, ink: Color, dark: Boolean, readableCaptions: Boolean = false): Tone {
     val white = Color.White
     val black = Color.Black
     return if (!dark) {
@@ -111,8 +111,8 @@ private fun deriveTone(paper: Color, ink: Color, dark: Boolean): Tone {
             glassBg = mix(paper, white, 0.90f).copy(alpha = 0.96f),
             menuBg = mix(paper, white, 0.92f),
             inkText = ink,
-            text2 = mix(ink, paper, 0.40f),
-            text3 = mix(ink, paper, 0.64f),
+            text2 = mix(ink, paper, if (readableCaptions) 0.24f else 0.40f),
+            text3 = mix(ink, paper, if (readableCaptions) 0.30f else 0.64f),
             line = mix(paper, ink, 0.11f),
             lineSoft = mix(paper, ink, 0.06f),
             grayBadge = mix(ink, paper, 0.50f),
@@ -134,7 +134,7 @@ private fun deriveTone(paper: Color, ink: Color, dark: Boolean): Tone {
             menuBg = mix(paper, white, 0.11f),
             inkText = ink,
             text2 = mix(ink, paper, 0.32f),
-            text3 = mix(ink, paper, 0.56f),
+            text3 = mix(ink, paper, if (readableCaptions) 0.35f else 0.56f),
             line = ink.copy(alpha = 0.13f),
             lineSoft = ink.copy(alpha = 0.08f),
             grayBadge = mix(ink, paper, 0.45f),
@@ -288,14 +288,22 @@ class Palette(
     val tone: Tone,
     val accent: Color,
     val gold: Color,
-    val icon: Color
+    val icon: Color,
+    private val inkButton: Color? = null
 ) {
     val brand: Color get() = accent
     val brandLight: Color get() = mix(accent, Color.White, if (dark) 0.18f else 0.22f)
     val brandDeep: Color get() = mix(accent, Color.Black, 0.34f)
     val brandSoft: Color get() = if (dark) accent.copy(alpha = 0.18f) else mix(accent, tone.paper, 0.88f)
+    // 白字按钮与彩色文字各用各的颜色，深色主题不必牺牲一边的对比度。
+    val primaryFill: Color get() = inkButton ?: brand
+    val primaryGradient: List<Color> get() = if (inkButton != null) {
+        listOf(mix(inkButton, Color.White, 0.10f), inkButton, mix(inkButton, Color.Black, 0.28f))
+    } else listOf(brandLight, brand, brandDeep)
+    val primarySheenAlpha: Float get() = if (inkButton != null) 0.04f else 0.30f
     val goldSoft: Color get() = if (dark) gold.copy(alpha = 0.14f) else mix(gold, Color.White, 0.84f)
-    val goldDeep: Color get() = mix(gold, Color.Black, 0.32f)
+    val goldDeep: Color get() = if (dark && inkButton != null) mix(gold, Color.White, 0.08f)
+        else mix(gold, Color.Black, 0.32f)
     val goldLine: Color get() = if (dark) gold.copy(alpha = 0.25f) else mix(gold, Color.White, 0.55f)
     val greenInk: Color get() = if (dark) Color(0xFF7BC79F) else Color(0xFF2F7A56)
     val greenSoft: Color get() = if (dark) Color(0x267BC79F) else Color(0xFFE4F1EA)
@@ -360,15 +368,17 @@ object Palettes {
         ink: Color,
         accent: Color,
         gold: Color,
-        icon: Color
+        icon: Color,
+        inkButton: Color? = null
     ): Palette = Palette(
         id = id,
         name = name,
         dark = dark,
-        tone = deriveTone(paper, ink, dark),
-        accent = if (dark) mix(accent, Color.White, 0.12f) else accent,
+        tone = deriveTone(paper, ink, dark, readableCaptions = inkButton != null),
+        accent = if (dark && inkButton == null) mix(accent, Color.White, 0.12f) else accent,
         gold = gold,
-        icon = icon
+        icon = icon,
+        inkButton = inkButton
     )
 
     /** 素宣：暖白宣纸 + 墨字 + 朱砂 + 鎏金（默认主题，保持原样） */
@@ -382,7 +392,7 @@ object Palettes {
         icon = Color(0xFF2A2623)
     )
 
-    val presets: List<Palette> = listOf(
+    val classicPresets: List<Palette> = listOf(
         Default,
         // 墨黑：玄墨底 + 月白字 + 朱砂 + 鎏金
         preset("mohei", "墨黑", true, Color(0xFF0E0D0C), Color(0xFFF4EEE3), Color(0xFFC8402A), GoldDark, Color(0xFFE9D3A6)),
@@ -399,6 +409,32 @@ object Palettes {
         // 夜墨：深夜蓝黑 + 冷白字 + 琥珀
         preset("yemo", "夜墨", true, Color(0xFF0D1117), Color(0xFFEEF1F5), Color(0xFFC2791E), GoldDark, Color(0xFFE2B872))
     )
+
+    /** 墨水色卡：纸底、字色、控件、细线和图标成套切换。 */
+    val inkPresets: List<Palette> = listOf(
+        // 炭黑：纸面像浅灰素描纸，控件是中性炭黑，不带金色或红色高光。
+        preset(
+            "ink_charcoal", "炭黑", false, Color(0xFFEBECEE), Color(0xFF191B1F),
+            Color(0xFF303137), Color(0xFF585B63), Color(0xFF26292F), inkButton = Color(0xFF303137)
+        ),
+        // 蓝黑：吸饱墨的深蓝纸面，清浅的蓝白字与钢蓝轮廓。
+        preset(
+            "ink_blue_black", "蓝黑", true, Color(0xFF141B2B), Color(0xFFEFF5FF),
+            Color(0xFFAACBFA), Color(0xFFAACCFF), Color(0xFFA4CAF7), inkButton = Color(0xFF31568C)
+        ),
+        // 海蓝：像蓝墨在白纸上晕开；比黛蓝更明亮，色相更接近纯蓝。
+        preset(
+            "ink_ocean_blue", "海蓝", false, Color(0xFFE5F0FA), Color(0xFF0D2743),
+            Color(0xFF155EA8), Color(0xFF25649A), Color(0xFF0B4E84), inkButton = Color(0xFF155EA8)
+        ),
+        // 石榴红：淡胭脂纸、酒红字和饱和红墨，保留留白而不染满整屏。
+        preset(
+            "ink_garnet", "石榴红", false, Color(0xFFF7E8EB), Color(0xFF391923),
+            Color(0xFF9C2D45), Color(0xFFAD4656), Color(0xFF7D243B), inkButton = Color(0xFF9C2D45)
+        )
+    )
+
+    val presets: List<Palette> = classicPresets + inkPresets
 
     fun byId(id: String?): Palette? = presets.firstOrNull { it.id == id }
 }
@@ -462,16 +498,27 @@ object ThemeStore {
     }
 }
 
-/** 首页背景动效：水滴涟漪 / 墨散水中 */
+/** 首页背景动效：水滴涟漪 / 墨染流体（Stable Fluids 实时墨扩散） */
 object HomeFx {
     const val RIPPLE = "ripple"
     const val INK = "ink"
-    private const val KEY = "home_fx"
+    // v3.6 起「墨散水中」假动画升级为实时流体，启用新键让所有用户默认看到新背景；
+    // 用户在新版里的手动选择仍会被记住
+    private const val KEY = "home_fx_v36"
 
-    var mode by mutableStateOf(RIPPLE)
+    var mode by mutableStateOf(INK)
         private set
 
     private var loaded = false
+
+    /** 手动落墨 / 清空的递增信号，流体后台线程轮询这两个值 */
+    @Volatile var dropSignal: Long = 0L
+        private set
+    @Volatile var clearSignal: Long = 0L
+        private set
+
+    fun requestDrop() { dropSignal++ }
+    fun requestClear() { clearSignal++ }
 
     fun load(context: Context) {
         if (loaded) return
@@ -494,6 +541,9 @@ val BrandDeep: Color get() = ThemeStore.palette.brandDeep
 val Brand2: Color get() = ThemeStore.palette.inkText
 val BrandMid: Color get() = ThemeStore.palette.surface3
 val BrandSoft: Color get() = ThemeStore.palette.brandSoft
+val PrimaryFill: Color get() = ThemeStore.palette.primaryFill
+val PrimaryGradient: List<Color> get() = ThemeStore.palette.primaryGradient
+val PrimarySheenAlpha: Float get() = ThemeStore.palette.primarySheenAlpha
 
 /** 图标专用色：跟着主题走（预设主题各自指定，自定义配色由墨色与主色调出） */
 val IconInk: Color get() = ThemeStore.palette.icon
@@ -638,7 +688,7 @@ fun MyPensTheme(content: @Composable () -> Unit) {
 
     val scheme = if (p.dark) {
         darkColorScheme(
-            primary = p.brand,
+            primary = p.primaryFill,
             onPrimary = Color.White,
             primaryContainer = p.brandSoft,
             onPrimaryContainer = p.brandLight,
@@ -658,7 +708,7 @@ fun MyPensTheme(content: @Composable () -> Unit) {
         )
     } else {
         lightColorScheme(
-            primary = p.brand,
+            primary = p.primaryFill,
             onPrimary = Color.White,
             primaryContainer = p.brandSoft,
             onPrimaryContainer = p.brandDeep,

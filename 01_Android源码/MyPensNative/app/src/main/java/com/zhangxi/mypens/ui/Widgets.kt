@@ -171,7 +171,7 @@ fun Modifier.glassSurface(
  */
 enum class Glyph {
     STATS, INK, SYNC, MORE, AGENT, SHARE, CSV, IMPORT, SEARCH, CLOSE, PLUS, CHECK, CHEVRON,
-    PALETTE, DROP, TRASH, HISTORY, HEART, HEART_LINE, FILTER, EDIT, CAMERA, STAR
+    PALETTE, DROP, TRASH, HISTORY, HEART, HEART_LINE, FILTER, EDIT, CAMERA, STAR, NIB
 }
 
 /** 圆角矩形路径：Compose 的 RoundRect 只接受 Rect，这里包一层 */
@@ -434,6 +434,11 @@ fun DrawScope.drawGlyph(glyph: Glyph, c: Color, accent: Color = c) {
                 lineTo(u(15.6f), u(7.4f))
             }
             drawPath(top, c, style = pen(1.9f))
+        }
+
+        Glyph.NIB -> {
+            // 笔尖：与空图占位同一枚实心笔尖（镂空墨缝与气孔）
+            drawNibMark(c)
         }
 
         Glyph.STAR -> {
@@ -1043,7 +1048,7 @@ fun SheetButton(
             )
             .clip(shape)
             .background(
-                if (primary) Brush.verticalGradient(listOf(BrandLight, Brand, BrandDeep))
+                if (primary) Brush.verticalGradient(PrimaryGradient)
                 else Brush.verticalGradient(listOf(CardBg, background))
             )
             .border(

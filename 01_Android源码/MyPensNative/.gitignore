@@ -1,0 +1,30 @@
+# 本机配置（不要提交）
+local.properties
+
+# Gradle / Kotlin / IDE 缓存
+.gradle/
+.kotlin/
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+
+# 工程构建产物
+build/
+app/build/
+dist/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.o
+*.so
+
+# 本机签名与日志
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.log

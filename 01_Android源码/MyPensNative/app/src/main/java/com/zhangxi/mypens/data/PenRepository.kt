@@ -35,6 +35,7 @@ class PenRepository private constructor(private val context: Context) {
 
     private val stateFile = File(context.filesDir, "pens.json")
     private val inkFile = File(context.filesDir, "inks.json")
+    private val nibFile = File(context.filesDir, "nibs.json")
     private val backupFile = File(context.filesDir, "pens.preimport.json")
     private val historyFile = File(context.filesDir, "history.json")
     private val photoDir = File(context.filesDir, "photos").apply { mkdirs() }
@@ -46,6 +47,10 @@ class PenRepository private constructor(private val context: Context) {
     private val _inks = MutableStateFlow<List<Ink>>(emptyList())
     val inks: StateFlow<List<Ink>> = _inks.asStateFlow()
 
+    /** 金尖档案：每枚金尖单独一条（金量 / 粗细 / 写感 / 照片） */
+    private val _nibs = MutableStateFlow<List<GoldNib>>(emptyList())
+    val nibs: StateFlow<List<GoldNib>> = _nibs.asStateFlow()
+
     /** 每条记录的变更历史：id → 最近的 PenChange（新的在后） */
     private val history = HashMap<String, MutableList<PenChange>>()
 
@@ -54,6 +59,9 @@ class PenRepository private constructor(private val context: Context) {
 
     /** 已删除墨水的墓碑 */
     private val inkTombstones = mutableListOf<Ink>()
+
+    /** 已删除金尖档案的墓碑 */
+    private val nibTombstones = mutableListOf<GoldNib>()
 
     private var _version = 0L
 
@@ -82,15 +90,19 @@ class PenRepository private constructor(private val context: Context) {
 
     fun localPhotoFiles(): List<File> = photoDir.listFiles()?.toList() ?: emptyList()
 
-    /** 当前展示记录用到的照片名（含墨水收藏，避免同步/清理时误删） */
+    /** 当前展示记录用到的照片名（含墨水收藏、金尖档案，避免同步/清理时误删） */
     fun photoNamesInUse(): Set<String> =
-        (_pens.value.mapNotNull { it.photo } + _inks.value.mapNotNull { it.photo }).toSet()
+        (_pens.value.mapNotNull { it.photo } + _inks.value.mapNotNull { it.photo } +
+            _nibs.value.mapNotNull { it.photo }).toSet()
 
     /** 同步快照：展示记录 + 删除墓碑 */
     fun recordsSnapshot(): List<Pen> = _pens.value + tombstones
 
     /** 墨水同步快照：收藏 + 删除墓碑 */
     fun inkSnapshot(): List<Ink> = _inks.value + inkTombstones
+
+    /** 笔尖档案同步快照：档案 + 删除墓碑 */
+    fun nibSnapshot(): List<GoldNib> = _nibs.value + nibTombstones
 
     private fun newPhotoFile(): File =
         File(photoDir, UUID.randomUUID().toString().substring(0, 12) + ".jpg")
@@ -113,6 +125,7 @@ class PenRepository private constructor(private val context: Context) {
             _pens.value = normalize(parsed.records)
             loadHistory()
             loadInks()
+            loadNibs()
             saveNow()
             loaded = true
             return@withContext
@@ -123,6 +136,7 @@ class PenRepository private constructor(private val context: Context) {
         _version = 0L
         loadHistory()
         loadInks()
+        loadNibs()
         saveNow()
         loaded = true
     }
@@ -428,6 +442,211 @@ class PenRepository private constructor(private val context: Context) {
         }
     }
 
+    /**
+     * 合并电脑端返回的笔尖档案：逐条按 updatedAt 取新，规则与钢笔、墨水一致。
+     * [missingFields] 记录远端原始 JSON 缺失的键，缺失时沿用本地值。
+     */
+    suspend fun applyRemoteNibs(
+        remote: List<GoldNib>,
+        missingFields: Map<String, Set<String>> = emptyMap()
+    ) = withContext(Dispatchers.IO) {
+        writeMutex.withLock {
+            val localAll = (_nibs.value + nibTombstones).associateBy { it.id }.toMutableMap()
+            val byContent = localAll.values
+                .associateBy { nibContentKey(it) }
+                .toMutableMap()
+            var changed = false
+
+            remote.filter { it.id.isNotBlank() }.forEach { r ->
+                val hitId = if (localAll.containsKey(r.id)) r.id else {
+                    byContent[nibContentKey(r)]?.id
+                }
+                val cur = hitId?.let { localAll[it] }
+                if (cur == null || r.updatedAt >= cur.updatedAt) {
+                    val id = hitId ?: r.id
+                    var accepted = r.copy(id = id)
+                    val missing = missingFields[r.id].orEmpty()
+                    if (cur != null && missing.isNotEmpty()) {
+                        accepted = accepted.copy(
+                            name = if ("name" in missing) cur.name else accepted.name,
+                            karat = if ("karat" in missing) cur.karat else accepted.karat,
+                            size = if ("size" in missing) cur.size else accepted.size,
+                            feel = if ("feel" in missing) cur.feel else accepted.feel,
+                            photo = if ("photo" in missing) cur.photo else accepted.photo
+                        )
+                    }
+                    localAll[id] = accepted
+                    byContent[nibContentKey(accepted)] = accepted
+                    if (accepted.deleted) {
+                        accepted.photo?.let { runCatching { File(photoDir, it).delete() } }
+                        cur?.photo?.takeIf { it != accepted.photo }
+                            ?.let { runCatching { File(photoDir, it).delete() } }
+                    }
+                    changed = true
+                }
+            }
+
+            if (changed) {
+                _nibs.value = localAll.values.filter { !it.deleted }
+                nibTombstones.clear()
+                nibTombstones.addAll(localAll.values.filter { it.deleted })
+                saveNibsNow()
+            }
+        }
+    }
+
+    /** 笔尖档案内容指纹：名称 + 金量 + 粗细（与电脑端 nib_key 一致） */
+    private fun nibContentKey(g: GoldNib): String =
+        listOf(g.name, g.karat, g.size).joinToString("|") { it.trim().lowercase() }
+
+    // ---------------- 金尖档案 ----------------
+
+    private fun loadNibs() {
+        _nibs.value = emptyList()
+        nibTombstones.clear()
+
+        if (nibFile.exists()) {
+            val parsed = runCatching {
+                val root = JSONObject(nibFile.readText())
+                val arr = root.optJSONArray("nibs") ?: JSONArray()
+                val tombs = root.optJSONArray("tombstones") ?: JSONArray()
+                (0 until arr.length()).map { GoldNib.fromJson(arr.getJSONObject(it)) } to
+                    (0 until tombs.length()).map { GoldNib.fromJson(tombs.getJSONObject(it)) }
+            }.getOrNull()
+            if (parsed != null) {
+                _nibs.value = parsed.first
+                nibTombstones.addAll(parsed.second)
+                relinkGoldPens()
+                return
+            }
+        }
+
+        // 首次升级：给已有金尖钢笔各建一份档案（按 品牌 + 金量 + 粗细 去重），
+        // 并把老钢笔按 id 关联到对应档案上，之后编辑时可自动带入资料
+        migrateGoldNibsFromPens()
+        relinkGoldPens()
+    }
+
+    /** 金尖钢笔还没关联档案时补上：优先同名品牌，其次同金量 + 粗细 */
+    private fun relinkGoldPens() {
+        val nibs = _nibs.value
+        if (nibs.isEmpty()) return
+        var changed = false
+        val next = _pens.value.map { p ->
+            val cat = p.nibCat.ifBlank { NibRules.catOf(p.nibMat) }
+            if (cat != "金尖" || p.nibArchiveId.isNotBlank()) return@map p
+            val k = NibRules.karatOf(p.nibMat, p.nibCat)
+            val size = p.nib.trim()
+            val candidates = nibs.filter { g ->
+                (g.karat.isBlank() || k.isBlank() || g.karat.equals(k, ignoreCase = true)) &&
+                    (g.size.isBlank() || size.isBlank() || g.size.trim().equals(size, ignoreCase = true))
+            }
+            val hit = candidates.firstOrNull { g ->
+                p.brand.isNotBlank() && g.name.contains(p.brand.trim(), ignoreCase = true)
+            } ?: candidates.firstOrNull()
+            if (hit != null) {
+                changed = true
+                // 抬起时间戳，下次同步把 nibArchiveId 一起带上服务器
+                p.copy(nibArchiveId = hit.id, updatedAt = now())
+            } else p
+        }
+        if (changed) _pens.value = next
+    }
+
+    private fun migrateGoldNibsFromPens() {
+        val map = LinkedHashMap<String, GoldNib>()
+        _pens.value.forEach { p ->
+            val cat = p.nibCat.ifBlank { NibRules.catOf(p.nibMat) }
+            if (cat != "金尖") return@forEach
+            val karat = NibRules.karatOf(p.nibMat, p.nibCat)
+            val size = p.nib.trim()
+            val key = listOf(NibRules.normKey(p.brand), karat, NibRules.normKey(size)).joinToString("|")
+            val cur = map[key]
+            if (cur == null) {
+                val brand = p.brand.trim()
+                val name = when {
+                    brand.isNotBlank() && karat.isNotBlank() -> "$brand $karat"
+                    brand.isNotBlank() -> "$brand 金尖"
+                    karat.isNotBlank() -> "$karat 金尖"
+                    size.isNotBlank() -> "金尖 $size"
+                    else -> "金尖"
+                }
+                map[key] = GoldNib(
+                    id = GoldNib.stableId(p.brand, karat, size),
+                    name = name,
+                    karat = karat,
+                    size = size,
+                    feel = p.feel.trim(),
+                    updatedAt = NIB_MIGRATION_STAMP
+                )
+            } else if (cur.feel.isBlank() && p.feel.isNotBlank()) {
+                map[key] = cur.copy(feel = p.feel.trim())
+            }
+        }
+        if (map.isNotEmpty()) {
+            _pens.value = _pens.value.map { p ->
+                val cat = p.nibCat.ifBlank { NibRules.catOf(p.nibMat) }
+                if (cat == "金尖" && p.nibArchiveId.isBlank()) {
+                    val karat = NibRules.karatOf(p.nibMat, p.nibCat)
+                    val key = listOf(NibRules.normKey(p.brand), karat, NibRules.normKey(p.nib)).joinToString("|")
+                    map[key]?.let { hit -> p.copy(nibArchiveId = hit.id, updatedAt = now()) } ?: p
+                } else p
+            }
+        }
+        _nibs.value = map.values.toList()
+        saveNibsNow()
+    }
+
+    private fun saveNibsNow() {
+        val root = JSONObject()
+        val arr = JSONArray()
+        _nibs.value.forEach { arr.put(it.toJson()) }
+        val tombs = JSONArray()
+        nibTombstones.forEach { tombs.put(it.toJson()) }
+        root.put("nibs", arr)
+        root.put("tombstones", tombs)
+        root.put("updatedAt", now())
+
+        val tmp = File(context.filesDir, "nibs.json.tmp")
+        runCatching {
+            tmp.writeText(root.toString())
+            if (nibFile.exists()) nibFile.delete()
+            tmp.renameTo(nibFile)
+        }
+    }
+
+    suspend fun upsertNib(nib: GoldNib) = withContext(Dispatchers.IO) {
+        writeMutex.withLock {
+            val stamp = now()
+            val stamped = nib.copy(updatedAt = stamp, deleted = false)
+            val list = _nibs.value.toMutableList()
+            val index = list.indexOfFirst { it.id == stamped.id }
+            if (index >= 0) list[index] = stamped else list.add(stamped)
+            nibTombstones.removeAll { it.id == stamped.id }
+            _nibs.value = list
+            saveNibsNow()
+        }
+    }
+
+    suspend fun deleteNib(id: String) = withContext(Dispatchers.IO) {
+        writeMutex.withLock {
+            val target = _nibs.value.firstOrNull { it.id == id }
+            _nibs.value = _nibs.value.filterNot { it.id == id }
+            if (target != null) {
+                nibTombstones.removeAll { it.id == id }
+                nibTombstones.add(target.copy(updatedAt = now(), deleted = true))
+                val photo = target.photo
+                if (photo != null) {
+                    val stillUsed = _pens.value.any { it.photo == photo } ||
+                        _inks.value.any { it.photo == photo } ||
+                        _nibs.value.any { it.photo == photo }
+                    if (!stillUsed) runCatching { File(photoDir, photo).delete() }
+                }
+            }
+            saveNibsNow()
+        }
+    }
+
     suspend fun upsert(pen: Pen, source: String = PenChange.SOURCE_USER) =
         withContext(Dispatchers.IO) {
             writeMutex.withLock {
@@ -572,8 +791,11 @@ class PenRepository private constructor(private val context: Context) {
                                 manufactureDate = if ("manufactureDate" in missing) {
                                     localDates.manufactureDate
                                 } else r.manufactureDate,
-                                // 旧客户端 / 旧服务端不认识上墨次数，缺失时沿用本机值
-                                inkCount = if ("inkCount" in missing) localDates.inkCount else r.inkCount
+                                // 旧客户端 / 旧服务端不认识上墨次数、金尖档案关联，缺失时沿用本机值
+                                inkCount = if ("inkCount" in missing) localDates.inkCount else r.inkCount,
+                                nibArchiveId = if ("nibArchiveId" in missing) {
+                                    localDates.nibArchiveId
+                                } else r.nibArchiveId
                             )
                         } else r
                         if (cur != null && !r.deleted) {
@@ -950,6 +1172,7 @@ class PenRepository private constructor(private val context: Context) {
         }
         val next = normalize(visiblePens)
         _pens.value = next
+        relinkGoldPens()
         tombstones.clear()
         tombstones.addAll(deadPens)
         _inks.value = visibleInks
@@ -961,9 +1184,12 @@ class PenRepository private constructor(private val context: Context) {
         saveInksNow()
         saveHistory()
 
-        // 清掉不再被引用的旧照片，避免备份文件越导越大
+        // 清掉不再被引用的旧照片，避免备份文件越导越大（笔尖档案的照片保留）
+        val nibPhotos = _nibs.value.mapNotNull { it.photo }.toSet()
         photoDir.listFiles()?.forEach { file ->
-            if (file.name !in keep && file.name !in referenced) runCatching { file.delete() }
+            if (file.name !in keep && file.name !in referenced && file.name !in nibPhotos) {
+                runCatching { file.delete() }
+            }
         }
         return "已导入 ${next.size} 支钢笔、${visibleInks.size} 瓶墨水"
     }
@@ -1035,12 +1261,13 @@ class PenRepository private constructor(private val context: Context) {
             )
         }
         _pens.value = next
+        relinkGoldPens()
         tombstones.clear()
         bumpVersion()
         saveNow()
 
-        // 清掉不再被引用的旧照片，避免备份文件越导越大
-        val keep = next.mapNotNull { it.photo }.toSet()
+        // 清掉不再被引用的旧照片，避免备份文件越导越大（笔尖档案的照片保留）
+        val keep = next.mapNotNull { it.photo }.toSet() + _nibs.value.mapNotNull { it.photo }.toSet()
         photoDir.listFiles()?.forEach { file ->
             if (file.name !in keep) runCatching { file.delete() }
         }
@@ -1053,6 +1280,9 @@ class PenRepository private constructor(private val context: Context) {
 
         /** 从旧钢笔数据导入墨水时的统一时间戳 */
         private const val INK_MIGRATION_STAMP = 1_700_000_000_000L
+
+        /** 从旧金尖钢笔生成笔尖档案时的统一时间戳 */
+        private const val NIB_MIGRATION_STAMP = 1_700_000_000_000L
 
         @Volatile
         private var instance: PenRepository? = null

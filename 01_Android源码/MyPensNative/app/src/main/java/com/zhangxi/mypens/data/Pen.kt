@@ -17,6 +17,7 @@ data class Pen(
     val nib: String = "",          // 笔尖粗细：EF / F / 03F ...
     val nibMat: String = "",       // 笔尖材质原始值：钢尖 / 14K金尖 / 钢尖（半句）
     val nibCat: String = "",       // 笔尖大类：金尖 / 钢尖
+    val nibArchiveId: String = "", // 金尖对应的笔尖档案 id（钢尖为空）
     val inkBrand: String = "",     // 墨水品牌：鸵鸟 / 百利金 / 金豪
     val inkModel: String = "",     // 墨水型号：905 / 4001 / 彩墨
     val inkColor: String = "",
@@ -60,6 +61,7 @@ data class Pen(
         put("nib", nib)
         put("nibMat", nibMat)
         put("nibCat", nibCat)
+        put("nibArchiveId", nibArchiveId)
         put("inkBrand", inkBrand)
         put("inkModel", inkModel)
         // 同时写一份合并值，旧版本 App 同步后仍能显示墨水
@@ -94,6 +96,7 @@ data class Pen(
                 nib = o.optString("nib"),
                 nibMat = o.optString("nibMat"),
                 nibCat = o.optString("nibCat"),
+                nibArchiveId = o.optString("nibArchiveId"),
                 inkBrand = parts.first,
                 inkModel = parts.second,
                 inkColor = o.optString("inkColor"),
@@ -153,6 +156,20 @@ object InkRules {
     /** 展示用全名：品牌 + 型号 */
     fun join(brand: String, model: String): String =
         listOf(brand.trim(), model.trim()).filter { it.isNotBlank() }.joinToString(" ")
+
+    /** 是否为具体墨水：品牌非空且不是「未上墨」占位 */
+    fun isConcreteInk(brand: String): Boolean {
+        val b = brand.trim()
+        return b.isNotEmpty() && b != NO_INK
+    }
+
+    /**
+     * 表单中明确选中一款具体墨水后的状态联动：
+     * 仅当前状态为「已落灰」时立即改为「使用中」，其他状态保持不变。
+     * 只在用户点选具体墨水时调用；清空墨水、取消/关闭选择、打开已有记录均不触发。
+     */
+    fun statusAfterInkSelected(currentStatus: String, inkBrand: String): String =
+        if (currentStatus == "已落灰" && isConcreteInk(inkBrand)) "使用中" else currentStatus
 }
 
 /**
@@ -173,6 +190,16 @@ object NibRules {
     private val bracketed = Regex("""^(?:金尖|钢尖)[（(]([^）)]+)[）)]$""")
     private val spaces = Regex("""[\s\u3000]+""")
     private val kGoldSuffix = Regex("""(\d+\s*K)金尖$""")
+    private val kValue = Regex("""(\d+\s*K)""", RegexOption.IGNORE_CASE)
+
+    /** 从笔尖材质 / 备注里抽出金量（K 金数），如「14K金尖」→「14K」；不是金尖返回空串 */
+    fun karatOf(mat: String, cat: String = ""): String {
+        val c = cat.ifBlank { catOf(mat) }
+        if (c.isNotEmpty() && c != "金尖") return ""
+        val note = noteLabel(mat, c)
+        val m = kValue.find(note) ?: kValue.find(mat)
+        return m?.groupValues?.get(1)?.replace(" ", "")?.uppercase(Locale.ROOT).orEmpty()
+    }
 
     fun catOf(mat: String): String {
         val m = mat.trim()

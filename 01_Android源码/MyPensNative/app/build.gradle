@@ -15,13 +15,18 @@ android {
         applicationId "com.zhangxi.mypens"
         minSdk 24
         targetSdk 34
-        versionCode 64
-        versionName "3.5.0"
+        versionCode 69
+        versionName "3.10.0"
     }
 
     buildTypes {
         debug {
             applicationIdSuffix ".refactor"
+        }
+        qa {
+            initWith debug
+            applicationIdSuffix ".featureqa"
+            matchingFallbacks = ['debug']
         }
         release {
             minifyEnabled false
@@ -38,6 +43,7 @@ android {
 
     buildFeatures {
         compose true
+        buildConfig true
     }
 
     packaging {

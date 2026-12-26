@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,14 +53,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.zhangxi.mypens.data.GoldNib
 import com.zhangxi.mypens.data.Ink
 import com.zhangxi.mypens.data.InkRules
 import com.zhangxi.mypens.data.NibRules
 import com.zhangxi.mypens.data.Pen
 import com.zhangxi.mypens.data.formatPrice
+import com.zhangxi.mypens.data.sortedGoldNibs
 import com.zhangxi.mypens.data.normalizedPenDate
 import com.zhangxi.mypens.data.priceNum
 import java.io.File
@@ -73,9 +77,11 @@ fun FormContent(
     initial: Pen?,
     allPens: List<Pen>,
     inks: List<Ink>,
+    goldNibs: List<GoldNib>,
     photoOf: (String) -> File,
     onCancel: () -> Unit,
     onSave: (Pen, Boolean) -> Unit,
+    onSaveGoldNib: (GoldNib, Boolean) -> Unit,
     onImportPhoto: (Uri, (String?) -> Unit) -> Unit,
     onDiscardPhotos: (List<String>) -> Unit,
     showToast: (String) -> Unit
@@ -116,7 +122,36 @@ fun FormContent(
     var datePickerField by remember(key) { mutableStateOf<FormDateField?>(null) }
     var showStatusMenu by remember { mutableStateOf(false) }
     var showCatMenu by remember { mutableStateOf(false) }
-    var showGoldMenu by remember { mutableStateOf(false) }
+    var showGoldPickMenu by remember { mutableStateOf(false) }
+
+    // ── 金尖档案：选「金尖」后从档案下拉菜单里挑一枚，资料自动带入 ──
+    var nibArchiveId by remember(key) { mutableStateOf(initial?.nibArchiveId.orEmpty()) }
+    var pickedNib by remember(key) { mutableStateOf<GoldNib?>(null) }
+    var goldNibFormOpen by remember { mutableStateOf(false) }
+
+    val selectedNib: GoldNib? = remember(nibArchiveId, nibCat, nibNote, nib, brand, goldNibs, pickedNib) {
+        goldNibs.firstOrNull { it.id == nibArchiveId }
+            ?: pickedNib?.takeIf { it.id == nibArchiveId }
+            // 老数据没存档案 id：按金量 + 粗细找对应的那枚，优先同品牌
+            ?: if (nibCat == "金尖") {
+                val candidates = goldNibs.filter {
+                    it.karat.equals(nibNote.trim(), ignoreCase = true) &&
+                        it.size.trim().equals(nib.trim(), ignoreCase = true)
+                }
+                val b = brand.trim()
+                candidates.firstOrNull { b.isNotBlank() && it.name.contains(b, ignoreCase = true) }
+                    ?: candidates.firstOrNull()
+            } else null
+    }
+
+    fun applyGoldNib(g: GoldNib) {
+        nibCat = "金尖"
+        nibArchiveId = g.id
+        pickedNib = g
+        nibNote = g.karat
+        if (g.size.isNotBlank()) nib = g.size.trim()
+        if (g.feel.isNotBlank()) feel = g.feel
+    }
 
     val createdPhotos = remember(key) { mutableStateListOf<String>() }
     val saved = remember(key) { mutableStateOf(false) }
@@ -167,6 +202,7 @@ fun FormContent(
             colorValue = InkRules.NO_COLOR
         }
         val mat = NibRules.normalizeInput(nibCat, nibNote, allPens)
+        val linkId = if (nibCat == "金尖") nibArchiveId.ifBlank { selectedNib?.id.orEmpty() } else ""
         val pen = Pen(
             id = initial?.id ?: java.util.UUID.randomUUID().toString(),
             brand = b,
@@ -174,6 +210,7 @@ fun FormContent(
             nib = nib.trim(),
             nibMat = mat,
             nibCat = nibCat.trim().ifBlank { NibRules.catOf(mat) },
+            nibArchiveId = linkId,
             inkBrand = inkBrandValue,
             inkModel = inkModelValue,
             inkColor = colorValue,
@@ -258,10 +295,87 @@ fun FormContent(
                                     text = { Text(if (option.isEmpty()) "请选择" else option, fontSize = 14.sp) },
                                     onClick = {
                                         showCatMenu = false
-                                        if (option != nibCat) {
-                                            nibCat = option
-                                            nibNote = ""
+                                        when (option) {
+                                            // 选金尖：直接弹出下拉菜单让你挑是哪一枚金尖；还没有档案时先去录笔尖
+                                            "金尖" -> if (goldNibs.isEmpty()) {
+                                                goldNibFormOpen = true
+                                            } else {
+                                                showGoldPickMenu = true
+                                            }
+                                            else -> if (option != nibCat) {
+                                                nibCat = option
+                                                nibNote = ""
+                                                nibArchiveId = ""
+                                                pickedNib = null
+                                            }
                                         }
+                                    }
+                                )
+                            }
+                        }
+                        // 金尖下拉菜单：都来自笔尖档案，选中后金量 / 粗细 / 写感自动带入钢笔
+                        DropdownMenu(
+                            expanded = showGoldPickMenu,
+                            onDismissRequest = { showGoldPickMenu = false },
+                            containerColor = MenuBg,
+                            border = BorderStroke(1.dp, GoldLine),
+                            shadowElevation = 18.dp,
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(
+                                "选择哪一枚金尖",
+                                fontSize = 11.sp,
+                                color = Text3,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "＋ 录入新金尖（先录笔尖）",
+                                        fontSize = 14.sp,
+                                        color = Brand,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                },
+                                leadingIcon = { Canvas(Modifier.size(18.dp)) { drawGlyph(Glyph.PLUS, Brand) } },
+                                onClick = {
+                                    showGoldPickMenu = false
+                                    goldNibFormOpen = true
+                                }
+                            )
+                            HorizontalDivider(color = LineSoft)
+                            sortedGoldNibs(goldNibs).forEach { g ->
+                                val isCurrent = g.id == (selectedNib?.id ?: nibArchiveId)
+                                DropdownMenuItem(
+                                    text = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                            Text(
+                                                g.displayName,
+                                                fontSize = 14.sp,
+                                                color = if (isCurrent) Brand else InkText,
+                                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (g.menuMeta.isNotBlank()) {
+                                                Text(
+                                                    g.menuMeta,
+                                                    fontSize = 11.sp,
+                                                    color = if (isCurrent) Brand.copy(alpha = 0.75f) else Text3,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    },
+                                    leadingIcon = { NibThumb(g, photoOf, 30.dp, RoundedCornerShape(8.dp)) },
+                                    trailingIcon = if (isCurrent) {
+                                        { Canvas(Modifier.size(14.dp)) { drawGlyph(Glyph.CHECK, Brand) } }
+                                    } else null,
+                                    onClick = {
+                                        showGoldPickMenu = false
+                                        applyGoldNib(g)
                                     }
                                 )
                             }
@@ -270,7 +384,7 @@ fun FormContent(
                 }
             }
             AnimatedVisibility(
-                visible = nibCat.isNotBlank(),
+                visible = nibCat == "钢尖",
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
@@ -282,44 +396,89 @@ fun FormContent(
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(start = 2.dp, bottom = 5.dp)
                     )
-                    if (nibCat == "金尖") {
-                        // 金尖只从固定菜单里选，不再手填；历史遗留的非标准值也列出来，避免编辑时被改掉
-                        val goldOptions = remember(nibNote) {
-                            if (nibNote.isNotBlank() && nibNote !in NibRules.GOLD_OPTIONS) {
-                                listOf(nibNote) + NibRules.GOLD_OPTIONS
-                            } else {
-                                NibRules.GOLD_OPTIONS
-                            }
-                        }
-                        Box {
-                            AppTextField(
-                                value = nibNote,
-                                onValueChange = {},
-                                placeholder = "点击选择",
-                                onClick = { showGoldMenu = true },
-                                trailing = "▾"
-                            )
-                            DropdownMenu(
-                                expanded = showGoldMenu,
-                                onDismissRequest = { showGoldMenu = false },
-                                containerColor = MenuBg,
-                    border = BorderStroke(1.dp, GoldLine),
-                    shadowElevation = 18.dp,
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                goldOptions.forEach { option ->
-                                    DropdownMenuItem(
-                                        text = { Text(option, fontSize = 14.sp) },
-                                        onClick = {
-                                            showGoldMenu = false
-                                            nibNote = option
-                                        }
+                    AppTextField(nibNote, { nibNote = it }, "可选，如 半句 / 钛尖")
+                }
+            }
+            if (nibCat == "金尖") {
+                val currentNib = selectedNib
+                Column(Modifier.padding(top = 9.dp)) {
+                    Text(
+                        "金尖档案",
+                        fontSize = 11.sp,
+                        color = Text3,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 2.dp, bottom = 5.dp)
+                    )
+                    if (currentNib != null) {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Surface2)
+                                .border(1.dp, GoldLine, RoundedCornerShape(14.dp))
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            NibThumb(currentNib, photoOf, 46.dp, RoundedCornerShape(10.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    currentNib.displayName,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = InkText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    currentNib.specText.ifBlank { "未填金量 / 粗细" },
+                                    fontSize = 11.5.sp,
+                                    color = Brand,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                if (currentNib.feel.isNotBlank()) {
+                                    Text(
+                                        currentNib.feel.replace('\n', ' '),
+                                        fontSize = 11.5.sp,
+                                        color = Text2,
+                                        lineHeight = 16.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
+                            OutlineChip("更换") { showGoldPickMenu = true }
                         }
+                        Text(
+                            "金量、粗细、写感已从笔尖档案自动带入",
+                            fontSize = 10.5.sp,
+                            color = Text3,
+                            modifier = Modifier.padding(start = 2.dp, top = 6.dp)
+                        )
                     } else {
-                        AppTextField(nibNote, { nibNote = it }, "可选，如 半句 / 钛尖")
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Surface2)
+                                .border(1.dp, Line, RoundedCornerShape(14.dp))
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    "还没有选择金尖档案",
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = InkText
+                                )
+                                Text(
+                                    "从笔尖档案里挑一枚，或先录入这枚金尖",
+                                    fontSize = 11.5.sp,
+                                    color = Text2
+                                )
+                            }
+                            OutlineChip("选择金尖") { showGoldPickMenu = true }
+                        }
                     }
                 }
             }
@@ -599,6 +758,7 @@ fun FormContent(
                 inkBrand = ink.brand
                 inkModel = ink.model
                 inkColor = ink.color
+                status = InkRules.statusAfterInkSelected(status, ink.brand)
                 inkPickerOpen = false
             },
             onClear = {
@@ -623,5 +783,27 @@ fun FormContent(
             },
             onDismiss = { pickerKind = null }
         )
+    }
+
+    // 先录笔尖，再录钢笔：新建金尖时先弹出金尖档案表单，保存后自动带回钢笔
+    if (goldNibFormOpen) {
+        AppSheet(onDismiss = { goldNibFormOpen = false }, containerColor = SheetBg) { close ->
+            GoldNibFormContent(
+                initial = null,
+                allPens = allPens,
+                photoOf = photoOf,
+                onCancel = close,
+                onSave = { g, isNew ->
+                    onSaveGoldNib(g, isNew)
+                    applyGoldNib(g)
+                    goldNibFormOpen = false
+                },
+                onDelete = {},
+                onImportPhoto = onImportPhoto,
+                onDiscardPhotos = onDiscardPhotos,
+                showToast = showToast,
+                fromPen = true
+            )
+        }
     }
 }

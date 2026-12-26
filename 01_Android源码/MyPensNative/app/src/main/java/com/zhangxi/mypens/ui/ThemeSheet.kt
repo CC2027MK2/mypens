@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -37,10 +40,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.Brush
 
 /**
  * 主题配色面板：
@@ -79,14 +85,38 @@ fun ThemeSheet(onClose: () -> Unit) {
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // ── 预设主题 ──
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionLabel("预设主题")
+                SectionLabel("墨色主题")
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val columns = if (maxWidth >= 560.dp) 4 else 2
+                    val gap = 10.dp
+                    val cardWidth = (maxWidth - gap * (columns - 1)) / columns
+                    FlowRow(
+                        modifier = Modifier.selectableGroup(),
+                        maxItemsInEachRow = columns,
+                        horizontalArrangement = Arrangement.spacedBy(gap),
+                        verticalArrangement = Arrangement.spacedBy(gap)
+                    ) {
+                        Palettes.inkPresets.forEach { preset ->
+                            PresetCard(
+                                preset = preset,
+                                selected = current.id == preset.id,
+                                modifier = Modifier.width(cardWidth),
+                                onClick = { ThemeStore.apply(context, preset) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionLabel("经典主题")
                 FlowRow(
+                    modifier = Modifier.selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Palettes.presets.forEach { preset ->
+                    Palettes.classicPresets.forEach { preset ->
                         PresetCard(
                             preset = preset,
                             selected = current.id == preset.id,
@@ -160,16 +190,30 @@ fun ThemeSheet(onClose: () -> Unit) {
                     ModeChip("水滴涟漪", selected = HomeFx.mode == HomeFx.RIPPLE, modifier = Modifier.weight(1f)) {
                         HomeFx.apply(context, HomeFx.RIPPLE)
                     }
-                    ModeChip("墨散水中", selected = HomeFx.mode == HomeFx.INK, modifier = Modifier.weight(1f)) {
+                    ModeChip("墨染流体", selected = HomeFx.mode == HomeFx.INK, modifier = Modifier.weight(1f)) {
                         HomeFx.apply(context, HomeFx.INK)
                     }
                 }
-                Text(
-                    "「墨散水中」的墨色跟着主题主色走",
-                    fontSize = 11.sp,
-                    color = Text3,
-                    fontFamily = Fonts.Sans
-                )
+                if (HomeFx.mode == HomeFx.INK) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ModeChip("清空墨痕", selected = false, modifier = Modifier.weight(1f)) {
+                            HomeFx.requestClear()
+                        }
+                    }
+                    Text(
+                        "没有自动落墨：手指在页面上滑动时，指尖才会带墨，并顺着滑动方向晕开",
+                        fontSize = 11.sp,
+                        color = Text3,
+                        fontFamily = Fonts.Sans
+                    )
+                } else {
+                    Text(
+                        "右上角水滴落下，涟漪一圈圈散开",
+                        fontSize = 11.sp,
+                        color = Text3,
+                        fontFamily = Fonts.Sans
+                    )
+                }
             }
             Spacer(Modifier.height(4.dp))
         }
@@ -188,7 +232,11 @@ fun ThemeSheet(onClose: () -> Unit) {
 
 @Composable
 private fun SectionLabel(text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        modifier = Modifier.semantics { heading() },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         Box(Modifier.width(3.dp).height(13.dp).clip(RoundedCornerShape(2.dp)).background(Brand))
         Text(text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = InkText, fontFamily = Fonts.Sans, letterSpacing = 0.6.sp)
     }
@@ -196,23 +244,30 @@ private fun SectionLabel(text: String) {
 
 /** 预设主题卡：迷你界面预览 + 名称 */
 @Composable
-private fun PresetCard(preset: Palette, selected: Boolean, onClick: () -> Unit) {
+private fun PresetCard(
+    preset: Palette,
+    selected: Boolean,
+    modifier: Modifier = Modifier.width(92.dp),
+    onClick: () -> Unit
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.95f else 1f, Motion.springSnappy(), label = "presetPress")
     val shape = RoundedCornerShape(14.dp)
     Column(
-        Modifier
-            .width(92.dp)
+        modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
-            .background(if (selected) GoldSoft.copy(alpha = 0.6f) else Color.Transparent)
+            .background(if (selected) BrandSoft else Color.Transparent)
             .border(
                 if (selected) 1.5.dp else 1.dp,
                 if (selected) Gold else Line,
                 shape
             )
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .selectable(
+                selected = selected, interactionSource = interaction, indication = null,
+                role = Role.RadioButton, onClick = onClick
+            )
             .padding(7.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -224,12 +279,13 @@ private fun PresetCard(preset: Palette, selected: Boolean, onClick: () -> Unit) 
         ) {
             Text(
                 preset.name,
+                modifier = Modifier.weight(1f),
                 fontSize = 12.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (selected) Gold else InkText,
+                color = InkText,
                 fontFamily = Fonts.Sans
             )
-            if (selected) Canvas(Modifier.size(11.dp)) { drawGlyph(Glyph.CHECK, Gold) }
+            if (selected) Canvas(Modifier.size(11.dp)) { drawGlyph(Glyph.CHECK, IconInk) }
         }
     }
 }
@@ -242,7 +298,7 @@ private fun MiniPreview(palette: Palette) {
             .fillMaxWidth()
             .height(46.dp)
             .clip(RoundedCornerShape(9.dp))
-            .background(palette.paper)
+            .background(Brush.linearGradient(listOf(palette.cardHi, palette.paper, palette.paperDeep)))
             .border(1.dp, palette.line, RoundedCornerShape(9.dp))
     ) {
         Box(
@@ -327,7 +383,7 @@ private fun ToneChip(item: PaperTone, dark: Boolean, selected: Boolean, onClick:
         Modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
-            .background(if (selected) GoldSoft.copy(alpha = 0.6f) else Color.Transparent)
+            .background(if (selected) BrandSoft else Color.Transparent)
             .border(if (selected) 1.5.dp else 1.dp, if (selected) Gold else Line, shape)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -345,7 +401,7 @@ private fun ToneChip(item: PaperTone, dark: Boolean, selected: Boolean, onClick:
             item.name,
             fontSize = 12.5.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) Gold else InkText,
+            color = InkText,
             fontFamily = Fonts.Sans
         )
     }
@@ -362,7 +418,7 @@ private fun ModeChip(text: String, selected: Boolean, modifier: Modifier = Modif
             .height(44.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
-            .background(if (selected) GoldSoft.copy(alpha = 0.7f) else Surface2)
+            .background(if (selected) BrandSoft else Surface2)
             .border(if (selected) 1.5.dp else 1.dp, if (selected) Gold else Line, shape)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
@@ -371,7 +427,7 @@ private fun ModeChip(text: String, selected: Boolean, modifier: Modifier = Modif
             text,
             fontSize = 13.5.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) Gold else Text2,
+            color = if (selected) InkText else Text2,
             fontFamily = Fonts.Sans
         )
     }

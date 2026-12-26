@@ -1,20 +1,57 @@
 # -*- coding: utf-8 -*-
-"""从系统自带的思源宋体 / 思源黑体可变字体中切出静态字重并做子集化，产出 App 内置字体。
+r"""从思源宋体 / 思源黑体可变字体中切出静态字重并做子集化，产出 App 内置字体。
 
-用法: python make_fonts.py <输出目录> <源码目录(用于收集界面用字)>
+用法:
+    python make_fonts.py <输出目录> [源码目录(用于收集界面用字)]
+        [--serif-font PATH] [--sans-font PATH] [--fonts-dir DIR]
+
+字体默认从系统字体目录查找（Windows 为 %WINDIR%\Fonts，macOS 为
+~/Library/Fonts，其他系统为 $XDG_DATA_HOME/fonts 或 ~/.local/share/fonts）；
+也可用 --fonts-dir 或环境变量 MYPENS_FONTS_DIR 指定目录，或用
+--serif-font / --sans-font 直接指定字体文件。需要 Python 3 与 fontTools。
 """
+import argparse
 import os
 import sys
+
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 from fontTools import subset
 
-OUT = sys.argv[1]
-SRC = sys.argv[2] if len(sys.argv) > 2 else None
+SERIF_NAME = "NotoSerifSC-VF.ttf"
+SANS_NAME = "NotoSansSC-VF.ttf"
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="切出并子集化 MyPens 内置的思源宋体/黑体字重。")
+    parser.add_argument("out_dir", help="输出目录")
+    parser.add_argument("src_dir", nargs="?", default=None, help="源码目录（收集 .kt/.xml 中出现的用字，可选）")
+    parser.add_argument("--serif-font", help=f"思源宋体可变字体文件（默认 <字体目录>/{SERIF_NAME}）")
+    parser.add_argument("--sans-font", help=f"思源黑体可变字体文件（默认 <字体目录>/{SANS_NAME}）")
+    parser.add_argument("--fonts-dir", help="字体目录；也可用环境变量 MYPENS_FONTS_DIR（默认取系统字体目录）")
+    return parser.parse_args()
+
+
+def default_fonts_dir():
+    if os.name == "nt":
+        return os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+    if sys.platform == "darwin":
+        return os.path.join(os.path.expanduser("~"), "Library", "Fonts")
+    data_home = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    return os.path.join(data_home, "fonts")
+
+
+args = parse_args()
+OUT = os.path.expanduser(args.out_dir)
+SRC = os.path.expanduser(args.src_dir) if args.src_dir else None
 os.makedirs(OUT, exist_ok=True)
 
-SERIF_VF = r"C:\Windows\Fonts\NotoSerifSC-VF.ttf"
-SANS_VF = r"C:\Windows\Fonts\NotoSansSC-VF.ttf"
+FONTS_DIR = os.path.abspath(os.path.expanduser(args.fonts_dir or os.environ.get("MYPENS_FONTS_DIR") or default_fonts_dir()))
+SERIF_VF = os.path.abspath(os.path.expanduser(args.serif_font)) if args.serif_font else os.path.join(FONTS_DIR, SERIF_NAME)
+SANS_VF = os.path.abspath(os.path.expanduser(args.sans_font)) if args.sans_font else os.path.join(FONTS_DIR, SANS_NAME)
+for _path in (SERIF_VF, SANS_VF):
+    if not os.path.isfile(_path):
+        sys.exit(f"找不到可变字体 {_path}；请用 --serif-font / --sans-font 或 --fonts-dir 指定。")
 
 
 def build_charset():

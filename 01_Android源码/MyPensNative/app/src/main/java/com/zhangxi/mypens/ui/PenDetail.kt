@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.zhangxi.mypens.data.GoldNib
 import com.zhangxi.mypens.data.Pen
 import com.zhangxi.mypens.data.PenChange
 import com.zhangxi.mypens.data.daysSince
@@ -79,6 +81,8 @@ import java.util.Locale
 fun DetailContent(
     pen: Pen,
     photo: File?,
+    nib: GoldNib? = null,
+    nibPhoto: File? = null,
     history: List<PenChange>,
     onToggleFav: () -> Unit,
     onUndo: () -> Unit,
@@ -298,6 +302,71 @@ fun DetailContent(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Canvas(Modifier.size(12.dp)) { drawGlyph(Glyph.PLUS, Brand) }
                             Text("上墨 +1", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = Brand)
+                        }
+                    }
+                }
+            }
+
+            // ── 金尖档案：金尖钢笔对应的那枚笔尖（金量 / 粗细 / 写感 / 照片） ──
+            if (nib != null) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp)
+                        .shadow(1.5.dp, RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(20.dp)).background(CardBg)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("金尖档案", style = Type.Section)
+                        if (nib.karat.isNotBlank()) {
+                            Box(
+                                Modifier.clip(Shape.Chip).background(GoldSoft)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(nib.karat, fontSize = 10.5.sp, color = GoldDeep, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Text("来自笔尖档案", fontSize = 10.5.sp, color = Text3)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            Modifier.size(64.dp).clip(RoundedCornerShape(14.dp))
+                                .background(Brush.linearGradient(listOf(ThumbStart, ThumbEnd))),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (nibPhoto != null) {
+                                AsyncImage(
+                                    model = nibPhoto,
+                                    contentDescription = "笔尖照片",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Canvas(Modifier.size(34.dp)) { drawNibMark(Brand.copy(alpha = 0.55f)) }
+                            }
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                nib.displayName,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = InkText
+                            )
+                            if (nib.specText.isNotBlank()) {
+                                Text(nib.specText, fontSize = 12.5.sp, color = Brand, fontWeight = FontWeight.Medium)
+                            }
+                            if (nib.feel.isNotBlank()) {
+                                Text(nib.feel, fontSize = 13.sp, color = Text2, lineHeight = 20.sp)
+                            } else if (nib.specText.isBlank()) {
+                                Text("未填写金量 / 粗细 / 写感", fontSize = 12.sp, color = Text3)
+                            }
                         }
                     }
                 }

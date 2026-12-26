@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.zhangxi.mypens.data.AgentHttpServer
+import com.zhangxi.mypens.data.GoldNib
 import com.zhangxi.mypens.data.Ink
 import com.zhangxi.mypens.data.Pen
 import com.zhangxi.mypens.data.PenChange
@@ -29,6 +30,7 @@ class PenViewModel(app: Application) : AndroidViewModel(app) {
 
     val pens: StateFlow<List<Pen>> = repo.pens
     val inks: StateFlow<List<Ink>> = repo.inks
+    val nibs: StateFlow<List<GoldNib>> = repo.nibs
     val syncState: StateFlow<SyncState> = sync.state
 
     private val _toast = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -189,6 +191,20 @@ class PenViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteInk(id: String) = viewModelScope.launch {
         repo.deleteInk(id)
         _toast.emit("已删除墨水")
+        scheduleSync()
+    }
+
+    // ---------------- 金尖档案 ----------------
+
+    fun saveNib(nib: GoldNib, isNew: Boolean) = viewModelScope.launch {
+        repo.upsertNib(nib)
+        _toast.emit(if (isNew) "已录入金尖档案" else "金尖档案已保存")
+        scheduleSync()
+    }
+
+    fun deleteNib(id: String) = viewModelScope.launch {
+        repo.deleteNib(id)
+        _toast.emit("已删除金尖档案")
         scheduleSync()
     }
 

@@ -1,5 +1,6 @@
 # Android / Gradle
 .gradle/
+.kotlin/
 build/
 local.properties
 *.iml
@@ -8,10 +9,16 @@ captures/
 .externalNativeBuild/
 .cxx/
 
-# 签名材料（本仓库用 debug 签名，不要提交私有密钥）
+# 签名和本机覆盖配置
 *.keystore
 *.jks
+*.p12
+*.pfx
 keystore.properties
+signing.properties
+.env
+.env.*
+!.env.example
 
 # Python
 __pycache__/
@@ -19,9 +26,13 @@ __pycache__/
 .venv/
 venv/
 
-# 同步服务的真实数据
-data/
-03_电脑端同步服务/data/
+# 本地同步数据、构建/验收产物（不匹配 Android 的 data 源包或 app/src/qa）
+/data/
+/03_电脑端同步服务/data/
+/01_Android源码/MyPensNative/qa/
+dist/
+*.apk
+*.aab
 
 # 系统与编辑器
 .DS_Store

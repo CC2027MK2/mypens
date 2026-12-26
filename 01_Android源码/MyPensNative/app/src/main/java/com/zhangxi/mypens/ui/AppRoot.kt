@@ -56,6 +56,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import coil.compose.AsyncImage
 import com.zhangxi.mypens.PenViewModel
 import com.zhangxi.mypens.data.PenRepository
+import com.zhangxi.mypens.data.findNibForPen
 import com.zhangxi.mypens.data.todayString
 import kotlinx.coroutines.delay
 import java.io.File
@@ -68,6 +69,7 @@ import java.io.File
 fun AppRoot(vm: PenViewModel) {
     val pens by vm.pens.collectAsState()
     val inks by vm.inks.collectAsState()
+    val nibs by vm.nibs.collectAsState()
     val context = LocalContext.current
 
     var query by rememberSaveable { mutableStateOf("") }
@@ -103,8 +105,13 @@ fun AppRoot(vm: PenViewModel) {
     var statsOpen by rememberSaveable { mutableStateOf(false) }
     var inksOpen by rememberSaveable { mutableStateOf(false) }
     var inkFormOpen by rememberSaveable { mutableStateOf(false) }
+    var nibsOpen by rememberSaveable { mutableStateOf(false) }
+    var nibFormOpen by rememberSaveable { mutableStateOf(false) }
     var themeOpen by rememberSaveable { mutableStateOf(false) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var settingsOrigin by rememberSaveable { mutableStateOf<String?>(null) }
     var editingInkId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingNibId by rememberSaveable { mutableStateOf<String?>(null) }
     var noteMigrations by remember { mutableStateOf<List<PenRepository.NoteMigration>?>(null) }
     var lastBack by remember { mutableStateOf(0L) }
 
@@ -129,6 +136,7 @@ fun AppRoot(vm: PenViewModel) {
     val openAgentRequest by vm.openAgentRequest.collectAsState()
     LaunchedEffect(openAgentRequest) {
         if (openAgentRequest) {
+            if (!settingsOpen) settingsOrigin = null
             agentOpen = true
             vm.consumeOpenAgentRequest()
         }
@@ -143,12 +151,36 @@ fun AppRoot(vm: PenViewModel) {
     BackHandler {
         when {
             lightboxPhoto != null -> lightboxPhoto = null
-            themeOpen -> themeOpen = false
+            themeOpen -> {
+                themeOpen = false
+                if (settingsOrigin == "theme") {
+                    settingsOrigin = null
+                    settingsOpen = true
+                }
+            }
             inkFormOpen -> inkFormOpen = false
             inksOpen -> inksOpen = false
-            agentOpen -> agentOpen = false
+            nibFormOpen -> nibFormOpen = false
+            nibsOpen -> nibsOpen = false
+            agentOpen -> {
+                agentOpen = false
+                if (settingsOrigin == "agent") {
+                    settingsOrigin = null
+                    settingsOpen = true
+                }
+            }
             statsOpen -> statsOpen = false
-            syncOpen -> syncOpen = false
+            settingsOpen -> {
+                settingsOpen = false
+                settingsOrigin = null
+            }
+            syncOpen -> {
+                syncOpen = false
+                if (settingsOrigin == "sync") {
+                    settingsOrigin = null
+                    settingsOpen = true
+                }
+            }
             formOpen -> formOpen = false
             detailId != null -> detailId = null
             searchOpen -> {
@@ -204,23 +236,22 @@ fun AppRoot(vm: PenViewModel) {
                 formOpen = true
             },
             onOpenDetail = { detailId = it },
-            onSync = { syncOpen = true },
             onInks = { inksOpen = true },
-            onAgent = { agentOpen = true },
+            onNibs = { nibsOpen = true },
             onStats = { statsOpen = true },
-            onExport = { exportLauncher.launch("我的钢笔收藏_${todayString()}.json") },
-            onExportCsv = { csvLauncher.launch("我的钢笔_${todayString()}.csv") },
-            onImport = { importLauncher.launch(arrayOf("*/*")) },
-            onTheme = { themeOpen = true }
+            onSettings = { settingsOpen = true }
         )
     }
 
     val detailPen = pens.firstOrNull { it.id == detailId }
     if (detailPen != null) {
+        val detailNib = findNibForPen(nibs, detailPen)
         AppSheet(onDismiss = { if (detailId == detailPen.id) detailId = null }, containerColor = Paper) { close ->
             DetailContent(
                 pen = detailPen,
                 photo = detailPen.photo?.let { photoOf(it) },
+                nib = detailNib,
+                nibPhoto = detailNib?.photo?.let { photoOf(it) },
                 history = vm.historyOf(detailPen.id),
                 onToggleFav = {
                     vm.toggleFavorite(detailPen.id)
@@ -251,12 +282,14 @@ fun AppRoot(vm: PenViewModel) {
                 initial = pens.firstOrNull { it.id == editingId },
                 allPens = pens,
                 inks = inks,
+                goldNibs = nibs,
                 photoOf = photoOf,
                 onCancel = close,
                 onSave = { pen, isNew ->
                     vm.save(pen, isNew)
                     formOpen = false
                 },
+                onSaveGoldNib = { nib, isNew -> vm.saveNib(nib, isNew) },
                 onImportPhoto = { uri, callback -> vm.importPhoto(uri, callback) },
                 onDiscardPhotos = { names -> vm.discardPhotos(names) },
                 showToast = { showToast(it) }
@@ -265,13 +298,31 @@ fun AppRoot(vm: PenViewModel) {
     }
 
     if (syncOpen) {
-        AppSheet(onDismiss = { syncOpen = false }, containerColor = SheetBg) { close ->
+        AppSheet(
+            onDismiss = {
+                syncOpen = false
+                if (settingsOrigin == "sync") {
+                    settingsOrigin = null
+                    settingsOpen = true
+                }
+            },
+            containerColor = SheetBg
+        ) { close ->
             SyncSheet(vm = vm, onClose = close)
         }
     }
 
     if (agentOpen) {
-        AppSheet(onDismiss = { agentOpen = false }, containerColor = SheetBg) { close ->
+        AppSheet(
+            onDismiss = {
+                agentOpen = false
+                if (settingsOrigin == "agent") {
+                    settingsOrigin = null
+                    settingsOpen = true
+                }
+            },
+            containerColor = SheetBg
+        ) { close ->
             AgentSheet(vm = vm, onClose = close)
         }
     }
@@ -302,8 +353,57 @@ fun AppRoot(vm: PenViewModel) {
         }
     }
 
+    // 从设置页跳转出的子面板：无论点关闭、遮罩还是系统返回（均由 AppSheet 收口到 onDismiss），
+    // 若 settingsOrigin 标记来自设置页，则在子面板退场动画完成后回到设置页，否则回首页（如通知直达 Agent）。
+    if (settingsOpen) {
+        AppSheet(onDismiss = { settingsOpen = false; settingsOrigin = null }, containerColor = SheetBg) { close ->
+            SettingsSheet(
+                onSync = {
+                    settingsOrigin = "sync"
+                    settingsOpen = false
+                    syncOpen = true
+                },
+                onTheme = {
+                    settingsOrigin = "theme"
+                    settingsOpen = false
+                    themeOpen = true
+                },
+                onAgent = {
+                    settingsOrigin = "agent"
+                    settingsOpen = false
+                    agentOpen = true
+                },
+                onExportJson = {
+                    settingsOrigin = null
+                    settingsOpen = false
+                    exportLauncher.launch("我的钢笔收藏_${todayString()}.json")
+                },
+                onExportCsv = {
+                    settingsOrigin = null
+                    settingsOpen = false
+                    csvLauncher.launch("我的钢笔_${todayString()}.csv")
+                },
+                onImportBackup = {
+                    settingsOrigin = null
+                    settingsOpen = false
+                    importLauncher.launch(arrayOf("*/*"))
+                },
+                onClose = close
+            )
+        }
+    }
+
     if (themeOpen) {
-        AppSheet(onDismiss = { themeOpen = false }, containerColor = SheetBg) { close ->
+        AppSheet(
+            onDismiss = {
+                themeOpen = false
+                if (settingsOrigin == "theme") {
+                    settingsOrigin = null
+                    settingsOpen = true
+                }
+            },
+            containerColor = SheetBg
+        ) { close ->
             ThemeSheet(onClose = close)
         }
     }
@@ -323,6 +423,50 @@ fun AppRoot(vm: PenViewModel) {
                     vm.deleteInk(id)
                     inkFormOpen = false
                     inksOpen = true
+                },
+                onImportPhoto = { uri, callback -> vm.importPhoto(uri, callback) },
+                onDiscardPhotos = { names -> vm.discardPhotos(names) },
+                showToast = { showToast(it) }
+            )
+        }
+    }
+
+    if (nibsOpen) {
+        AppSheet(onDismiss = { nibsOpen = false }, containerColor = SheetBg) { close ->
+            GoldNibCollectionSheet(
+                nibs = nibs,
+                photoOf = photoOf,
+                onAdd = {
+                    nibsOpen = false
+                    editingNibId = null
+                    nibFormOpen = true
+                },
+                onEdit = {
+                    nibsOpen = false
+                    editingNibId = it
+                    nibFormOpen = true
+                },
+                onClose = close
+            )
+        }
+    }
+
+    if (nibFormOpen) {
+        AppSheet(onDismiss = { nibFormOpen = false; if (!nibsOpen) nibsOpen = true }, containerColor = SheetBg) { close ->
+            GoldNibFormContent(
+                initial = nibs.firstOrNull { it.id == editingNibId },
+                allPens = pens,
+                photoOf = photoOf,
+                onCancel = close,
+                onSave = { nib, isNew ->
+                    vm.saveNib(nib, isNew)
+                    nibFormOpen = false
+                    nibsOpen = true
+                },
+                onDelete = { id ->
+                    vm.deleteNib(id)
+                    nibFormOpen = false
+                    nibsOpen = true
                 },
                 onImportPhoto = { uri, callback -> vm.importPhoto(uri, callback) },
                 onDiscardPhotos = { names -> vm.discardPhotos(names) },
