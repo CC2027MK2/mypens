@@ -683,7 +683,8 @@ fun InkPickerDialog(
     currentColor: String,
     onPick: (Ink) -> Unit,
     onClear: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    allowClear: Boolean = true
 ) {
     val sorted = remember(inks) { sortedInks(inks) }
     val currentKey = Ink.contentKey(currentBrand, currentModel, currentColor)
@@ -786,7 +787,9 @@ fun InkPickerDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    SheetButton("不使用墨水", Surface3, Text2, Modifier.weight(1f), height = 44, onClick = onClear)
+                    if (allowClear) {
+                        SheetButton("不使用墨水", Surface3, Text2, Modifier.weight(1f), height = 44, onClick = onClear)
+                    }
                     SheetButton("取消", BrandSoft, Brand, Modifier.weight(1f), height = 44, onClick = close)
                 }
     }

@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.zhangxi.mypens.data.GoldNib
+import com.zhangxi.mypens.data.Ink
 import com.zhangxi.mypens.data.Pen
 import com.zhangxi.mypens.data.PenChange
 import com.zhangxi.mypens.data.daysSince
@@ -92,12 +93,15 @@ fun DetailContent(
     onCleanNoReink: () -> Unit,
     onInkCount: () -> Unit,
     onPhotoClick: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    inks: List<Ink> = emptyList(),
+    onReplaceInk: (Ink) -> Unit = {}
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmClean by remember { mutableStateOf(false) }
     var askReink by remember { mutableStateOf(false) }
     var askInkChange by remember { mutableStateOf(false) }
+    var replaceInkPickerOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
 
@@ -479,17 +483,34 @@ fun DetailContent(
             confirmText = "不上墨",
             dismissText = "上墨",
             onConfirm = { askReink = false; onCleanNoReink() },
-            onDismiss = { askReink = false; askInkChange = true }
+            onDismiss = { askReink = false; askInkChange = true },
+            onDismissRequest = { askReink = false }
         )
     }
     if (askInkChange) {
         ConfirmDialog(
             title = "是否更换墨水",
-            text = "未更换墨水时，上墨时间会重置为今天；更换墨水则进入编辑。",
+            text = "未更换墨水时，上墨时间会重置为今天；更换墨水时直接选择新墨水。",
             confirmText = "未更换墨水",
             dismissText = "更换墨水",
             onConfirm = { askInkChange = false; onCleanNoInkChange() },
-            onDismiss = { askInkChange = false; onEdit() }
+            onDismiss = { askInkChange = false; replaceInkPickerOpen = true },
+            onDismissRequest = { askInkChange = false }
+        )
+    }
+    if (replaceInkPickerOpen) {
+        InkPickerDialog(
+            inks = inks,
+            currentBrand = pen.inkBrand,
+            currentModel = pen.inkModel,
+            currentColor = pen.inkColor,
+            onPick = { ink ->
+                replaceInkPickerOpen = false
+                onReplaceInk(ink)
+            },
+            onClear = {},
+            onDismiss = { replaceInkPickerOpen = false },
+            allowClear = false
         )
     }
 
@@ -521,10 +542,11 @@ fun ConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     dismissText: String = "取消",
-    confirmColor: Color = Brand
+    confirmColor: Color = Brand,
+    onDismissRequest: (() -> Unit)? = null
 ) {
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = onDismissRequest ?: onDismiss,
         title = { Text(title, style = Type.Title.copy(fontSize = 18.sp, lineHeight = 24.sp)) },
         text = { Text(text, style = Type.BodySm, color = Text2) },
         confirmButton = {
@@ -575,6 +597,7 @@ private fun HistorySheet(
     onUndo: () -> Unit,
     onClose: () -> Unit
 ) {
+    val displayed = history.take(20)
     Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
@@ -583,7 +606,11 @@ private fun HistorySheet(
             Column(Modifier.weight(1f)) {
                 Text("修改历史", style = Type.Title)
                 Text(
-                    if (history.isEmpty()) "这支笔还没有修改记录" else "共 ${history.size} 条 · 最近 20 条",
+                    when {
+                        history.isEmpty() -> "这支笔还没有修改记录"
+                        history.size > displayed.size -> "共 ${history.size} 条 · 显示最近 ${displayed.size} 条"
+                        else -> "共 ${history.size} 条"
+                    },
                     fontSize = 11.5.sp, color = Text3
                 )
             }
@@ -620,7 +647,7 @@ private fun HistorySheet(
                     Text("暂无修改记录", fontSize = 13.sp, color = Text3)
                 }
             }
-            history.take(20).forEachIndexed { i, change ->
+            displayed.forEachIndexed { i, change ->
                 HistoryRow(change, i == 0)
             }
             Spacer(Modifier.height(20.dp))

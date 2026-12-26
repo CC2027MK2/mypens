@@ -269,6 +269,7 @@ class PenRepository private constructor(private val context: Context) {
         "note" -> p.copy(note = value)
         "status" -> p.copy(status = value)
         "inkCount" -> p.copy(inkCount = value.toIntOrNull()?.coerceAtLeast(0) ?: p.inkCount)
+        "inkedDate" -> p.copy(inkedDate = value)
         else -> p
     }
 
@@ -685,14 +686,19 @@ class PenRepository private constructor(private val context: Context) {
         }
     }
 
-    /** 清洗后重上同一种墨水：把上墨时间重置为今天 */
+    /** 清洗后重上同一种墨水（未更换墨水）：把上墨时间重置为今天；写入同 stamp 历史可撤销；日期已是今天时不产生无意义记录 */
     suspend fun resetInkedDate(id: String) = withContext(Dispatchers.IO) {
         writeMutex.withLock {
-            _pens.value = _pens.value.map {
-                if (it.id == id) it.copy(inkedDate = todayString(), updatedAt = now()) else it
-            }
+            val prev = _pens.value.firstOrNull { it.id == id } ?: return@withLock
+            val today = todayString()
+            if (prev.inkedDate.trim() == today) return@withLock
+            val stamp = now()
+            val next = prev.copy(inkedDate = today, updatedAt = stamp)
+            _pens.value = _pens.value.map { if (it.id == id) next else it }
+            recordChanges(id, PenChange.diff(prev, next, stamp, PenChange.SOURCE_USER))
             bumpVersion()
             saveNow()
+            saveHistory()
         }
     }
 
@@ -732,6 +738,28 @@ class PenRepository private constructor(private val context: Context) {
         }
     }
 
+    /** 清洗后更换墨水：直接写入新墨水与上墨时间，已落灰按选墨规则变为使用中；写进历史，可撤销 */
+    suspend fun replaceInk(id: String, ink: Ink) = withContext(Dispatchers.IO) {
+        writeMutex.withLock {
+            val prev = _pens.value.firstOrNull { it.id == id } ?: return@withLock
+            val stamp = now()
+            val next = prev.copy(
+                inkBrand = ink.brand,
+                inkModel = ink.model,
+                inkColor = ink.color,
+                inkedDate = todayString(),
+                status = InkRules.statusAfterInkSelected(prev.status, ink.brand),
+                updatedAt = stamp
+            )
+            _pens.value = _pens.value.map { if (it.id == id) next else it }
+            recordChanges(id, PenChange.diff(prev, next, stamp, PenChange.SOURCE_USER))
+            ensureInkExists(next)
+            bumpVersion()
+            saveNow()
+            saveHistory()
+        }
+    }
+
     /** 上墨计数器：每用完一管墨点一次，记一次上墨；写进历史，可撤销 */
     suspend fun addInkCount(id: String, delta: Int = 1) = withContext(Dispatchers.IO) {
         writeMutex.withLock {
@@ -739,6 +767,7 @@ class PenRepository private constructor(private val context: Context) {
             val stamp = now()
             val next = prev.copy(
                 inkCount = (prev.inkCount + delta).coerceAtLeast(0),
+                inkedDate = todayString(),
                 updatedAt = stamp
             )
             _pens.value = _pens.value.map { if (it.id == id) next else it }

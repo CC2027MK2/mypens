@@ -35,7 +35,7 @@ data class PenChange(
         /** 参与历史记录的字段，与需求文档 P0-2 一致 */
         val TRACKED = listOf(
             "price", "nibMat", "nibCat", "inkBrand", "inkModel", "inkColor",
-            "feel", "note", "status", "inkCount"
+            "feel", "note", "status", "inkCount", "inkedDate"
         )
 
         val FIELD_LABEL = mapOf(
@@ -48,7 +48,8 @@ data class PenChange(
             "feel" to "书写手感",
             "note" to "备注",
             "status" to "状态",
-            "inkCount" to "上墨次数"
+            "inkCount" to "上墨次数",
+            "inkedDate" to "上墨时间"
         )
 
         const val SOURCE_USER = "user"
@@ -90,6 +91,7 @@ data class PenChange(
             add("note", before.note, after.note)
             add("status", before.status, after.status)
             add("inkCount", before.inkCount.toString(), after.inkCount.toString())
+            add("inkedDate", before.inkedDate, after.inkedDate)
             return out
         }
     }

@@ -271,7 +271,9 @@ fun AppRoot(vm: PenViewModel) {
                 onCleanNoReink = { vm.cleanMarkIdle(detailPen.id) },
                 onInkCount = { vm.addInkCount(detailPen.id) },
                 onPhotoClick = { detailPen.photo?.let { lightboxPhoto = it } },
-                onClose = close
+                onClose = close,
+                inks = inks,
+                onReplaceInk = { vm.replaceInk(detailPen.id, it) }
             )
         }
     }

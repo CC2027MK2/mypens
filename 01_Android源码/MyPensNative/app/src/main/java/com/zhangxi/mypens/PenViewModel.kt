@@ -230,8 +230,14 @@ class PenViewModel(app: Application) : AndroidViewModel(app) {
     /** 上墨计数器：用完一管墨点一次 */
     fun addInkCount(id: String) = viewModelScope.launch {
         repo.addInkCount(id, 1)
-        val count = repo.pens.value.firstOrNull { it.id == id }?.inkCount ?: 0
-        _toast.emit("已记一次上墨，共 $count 次")
+        _toast.emit("已记一次上墨，上墨时间更新为今天")
+        scheduleSync()
+    }
+
+    /** 清洗后更换墨水：直接更换墨水并把上墨时间更新为今天 */
+    fun replaceInk(id: String, ink: Ink) = viewModelScope.launch {
+        repo.replaceInk(id, ink)
+        _toast.emit("已更换墨水，上墨时间更新为今天")
         scheduleSync()
     }
 

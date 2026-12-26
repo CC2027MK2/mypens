@@ -1,6 +1,6 @@
-# 我的钢笔（MyPens）Android 源码 · v3.10.0
+# 我的钢笔（MyPens）Android 源码 · v3.10.2
 
-《我的钢笔》是一款本地优先的钢笔与墨水收藏管理 Android 应用（Kotlin + Jetpack Compose，`versionName 3.10.0` / `versionCode 69`）。本目录是 v3.10.0 的源码工程，不含构建产物、签名密钥或用户数据。
+《我的钢笔》是一款本地优先的钢笔与墨水收藏管理 Android 应用（Kotlin + Jetpack Compose，`versionName 3.10.2` / `versionCode 71`）。本目录是 v3.10.2 的源码工程，不含构建产物、签名密钥或用户数据。
 
 ## 构建环境
 
